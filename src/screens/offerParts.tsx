@@ -438,9 +438,14 @@ export function auctionSummary(x: { side: 'yes' | 'no'; amount: number | null; s
 }
 
 // Пометка-предупреждение (Р-26): предмет спора — сторона пари, всегда на «сбудется»; иначе ничего
-export function OfferSubjectFlag({ room, offer }: { room: SavedRoom; offer: OfferView }) {
+export function offerSubjectFlagText(room: SavedRoom, offer: OfferView): string | null {
   if (!subjectIsSide(offer) || offer.subjectId === null) return null
-  return <span className="subject-flag">⚑ {who(room, offer.subjectId)} — предмет спора — на стороне „{sideLabel('yes')}“</span>
+  return `⚑ ${who(room, offer.subjectId)} — предмет спора — на стороне „${sideLabel('yes')}“`
+}
+
+export function OfferSubjectFlag({ room, offer }: { room: SavedRoom; offer: OfferView }) {
+  const text = offerSubjectFlagText(room, offer)
+  return text === null ? null : <span className="subject-flag">{text}</span>
 }
 
 // Кому: адресат или «открытое — любой»

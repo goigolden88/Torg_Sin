@@ -65,6 +65,7 @@ function Card({ card, current }: { card: FeedCard; current: boolean }) {
         {card.waiting &&<span className="feed-waiting">Ждёт вас: {card.waiting}</span>}
         {card.basis && <span className="hint">{card.basis}</span>}
         {card.mine && <span className="feed-mine">{card.mine}</span>}
+        {card.flag && <span className="subject-flag">{card.flag}</span>}
       </a>
       {card.actions.length > 0 && (
         <div className="feed-actions">

@@ -2,9 +2,10 @@ import { api, CONTENT_MAX, Device, EVENT_WIDTHS, PASSWORD, PLACEMENT, SITE, SIZE
 
 // Событие и «Новое событие» на компьютере (#30, #38): на 1024–2560 px, меню развёрнуто и свёрнуто,
 // карточка — во всю ширину области справа от меню (не шире --content-max), область — по центру;
-// списка комнат нет, «Назад» есть; график и выплаты — внутри карточки, таблицей. От 1280 px —
-// две колонки: правая (график и лента; у формы — исходы и сроки) — справа от левой, её верх —
-// не ниже середины левой; ≈ 55 / 45 у события. Уже — одна под другой.
+// списка комнат нет, «Назад» есть; график и выплаты — внутри карточки, таблицей. Событие (#169) —
+// «лента + открытое»: вся раскладка во всю область, слева лента комнаты, событие — одной колонкой.
+// «Новое событие» от 1280 px — две колонки: правая (исходы и сроки) — справа от левой, её верх — не
+// ниже середины левой. Уже — одна под другой.
 // Событие с графиком и утверждённым исходом с выплатами — на своём сервере с подставными часами
 export async function eventWidth(cdp: Cdp, startServer: ServerModule['startServer']) {
   console.log('Ширина события на компьютере')
@@ -66,7 +67,11 @@ export async function eventWidth(cdp: Cdp, startServer: ServerModule['startServe
       if (!p.table) problems.push(`${where}: выплаты не таблицей`)
       const { left, right, position } = p
       if (!left || !right || (event && !position)) return void problems.push(`${where}: нет колонок или «Вашей позиции»`)
-      if (width >= 1280) {
+      // Событие (#169) — одной колонкой; от 1280 px — «лента + открытое»: слева лента комнаты
+      if (event) {
+        if ((width >= 1280) !== p.feed) problems.push(`${where}: лента комнаты слева от события ${p.feed ? 'есть' : 'нет'}, а нужна от 1280 px`)
+        if (right.top < left.bottom) problems.push(`${where}: рядом с лентой колонки события должны идти одна под другой`)
+      } else if (width >= 1280) {
         const edge = event && position ? Math.max(left.right, position.right) : left.right
         if (right.left < edge) problems.push(`${where}: правая колонка (${right.left}) не справа от левой (${edge})`)
         if (right.top > (left.top + left.bottom) / 2) problems.push(`${where}: правая колонка начинается ниже середины левой`)

@@ -252,7 +252,11 @@ export class Device {
   private async click(text: string): Promise<void> {
     const done = await this.eval<boolean>(`(() => {
       const text = ${JSON.stringify(text)}
-      const all = [...document.querySelectorAll('button, a, label')].filter((el) => el.offsetParent !== null && !el.disabled)
+      const shown = [...document.querySelectorAll('button, a, label')].filter((el) => el.offsetParent !== null)
+      // Точная кнопка есть, но закрыта до ответа сервера — ждать её, а не жать похожую по началу (в ленте рядом, #169)
+      const exact = shown.filter((e) => e.innerText.trim() === text)
+      if (exact.length > 0 && exact.every((e) => e.disabled)) return false
+      const all = shown.filter((el) => !el.disabled)
       const el = all.find((e) => e.innerText.trim() === text) || all.find((e) => e.innerText.trim().startsWith(text))
       if (!el) return false
       el.click()
@@ -469,17 +473,22 @@ export type Placement = {
   scroll: number
   inside: boolean
   table: boolean
+  feed: boolean // слева от спора — лента комнаты («лента + открытое», #169)
   left: Box | null
   right: Box | null
   position: Box | null
 }
 
 export const PLACEMENT = `(() => {
-  const card = document.querySelector('.detail > .card')
+  // Экран спора — внутри «ленты + открытого» (#169): ширина и поля — у всей раскладки, лента — слева
+  const split = document.querySelector('.detail > .room-split')
+  const card = split ? split.querySelector('.room-split-open > .card') : document.querySelector('.detail > .card')
+  const feedEl = split && split.querySelector('.room-split-feed')
   const main = document.querySelector('.main')
   const navRight = document.querySelector('.nav').getBoundingClientRect().right
   const page = document.documentElement.clientWidth
-  const box = card.getBoundingClientRect()
+  const box = (split || card).getBoundingClientRect()
+  const own = card.getBoundingClientRect()
   const style = getComputedStyle(main)
   const room = main.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   const parts = [...card.querySelectorAll('.chart-frame, .payouts, .event-title, .event-main, .event-side, .form-col')].map((el) => el.getBoundingClientRect())
@@ -498,13 +507,18 @@ export const PLACEMENT = `(() => {
     list: document.querySelector('.rooms .list').offsetParent !== null,
     back: [...card.querySelectorAll('a')].some((a) => a.offsetParent !== null && a.innerText.includes('Назад')),
     scroll: document.documentElement.scrollWidth - page,
-    inside: parts.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5),
+    inside: parts.every((r) => r.left >= own.left - 0.5 && r.right <= own.right + 0.5),
     table: !row || getComputedStyle(row).display === 'table-row',
+    feed: !!feedEl && feedEl.offsetParent !== null && feedEl.getBoundingClientRect().right <= own.left,
     left: rect(card.querySelector('.event-main') || cols[0]),
     right: rect(card.querySelector('.event-side') || cols[1]),
     position: rect(card.querySelector('section[aria-label="Ваша позиция"]')),
   }
 })()`
+
+// Комната (#169): лента споров вместо списков «События · Пари · Лоты · Выбор»; число прошедшего — у вкладки «История»
+export const FEED = '.dispute-feed'
+export const HISTORY_COUNT = '.room-tabs a[href$="/history"] .room-tab-note'
 
 // Чужие браузеры и заметка про экран «Домой» (#56)
 export const IPHONE_UA =

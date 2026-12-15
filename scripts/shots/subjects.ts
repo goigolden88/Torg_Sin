@@ -144,10 +144,10 @@ export async function subjects(cdp: Cdp, size: Size, startServer: ServerModule['
     await noScroll(boryaPhone, 'Новый гарант в пари о ком-то')
     await boryaPhone.shot('98-predmet-ne-novyi-garant')
 
-    // Комната у Бори: пометки в списках событий и пари
+    // Комната у Бори: пометки в карточках ленты (#169)
     await boryaPhone.goto(`${SITE}#/room/${room.roomId}`)
-    await boryaPhone.waitIn('section[aria-label="События"]', '⚑ Аня — предмет спора — ставит на себя: 300 ₽ на „Да“')
-    await boryaPhone.waitIn('section[aria-label="Пари"]', '⚑ Боря (вы) — предмет спора — на стороне „сбудется“')
+    await boryaPhone.waitIn('.dispute-feed', '⚑ Аня — предмет спора — ставит на себя: 300 ₽ на „Да“')
+    await boryaPhone.waitIn('.dispute-feed', '⚑ Боря (вы) — предмет спора — на стороне „сбудется“')
     await noScroll(boryaPhone, 'Комната с пометками')
     await boryaPhone.shot('97-pometki-v-spiskah')
   } finally {

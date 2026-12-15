@@ -1,4 +1,4 @@
-import { api, chatCall, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари «на обещание» (Р-44, #153). Свой запасной сервер с подставными часами: «исход к» — сдвигом часов.
 // Комната «Шашлыки на даче»: Аня — ведущая, Боря, Вера (выдуманные). «До» — те же экраны на сумму: форма
@@ -42,7 +42,7 @@ export async function promises(cdp: Cdp, size: Size, startServer: ServerModule['
     const offerHref = (id: string) => `${roomHref}/offer/${id}`
     const settleHref = `${roomHref}/settle`
     const MAIN = '.detail'
-    const LIST = 'section[aria-label="Пари"]'
+    const LIST = FEED
     const CONDITION = 'Доедем до озера за два часа'
     // Выбор в форме по номеру участника: подписи «Боря» и «Вера» есть и у «Кому», и у «Гаранта»
     const pick = (device: Device, name: string, value: string) =>

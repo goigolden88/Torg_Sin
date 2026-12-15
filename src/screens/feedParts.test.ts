@@ -173,6 +173,20 @@ const find = (cards: FeedCard[], id: string) => {
   return c
 }
 
+describe('лента комнаты: пометка «предмет спора» (Р-26)', () => {
+  it('у пула — ставка предмета спора на себя, у пари — предмет спора на стороне „сбудется“', () => {
+    const cards = feedCards(room({ events: [event({ subjectId: 'A' })], offers: [offer({ subjectId: 'B' })] }), NOW, TZ)
+    expect(plain(find(cards, 'E1').flag)).toBe('⚑ Аня (вы) — предмет спора — ставит на себя: 300 ₽ на „Да“')
+    expect(find(cards, 'O1').flag).toBe('⚑ Боря — предмет спора — на стороне „сбудется“')
+    expect(find(cards, 'L1').flag).toBeNull()
+  })
+
+  it('без предмета спора — без пометки', () => {
+    const cards = feedCards(room(), NOW, TZ)
+    expect(cards.every((c) => c.flag === null)).toBe(true)
+  })
+})
+
 describe('лента комнаты: порядок', () => {
   it('«ждут вас» сверху, дальше по ближайшему сроку, окончательные — вниз', () => {
     const cards = feedCards(room(), NOW, TZ)
@@ -193,6 +207,7 @@ describe('лента комнаты: порядок', () => {
       big: null,
       basis: '',
       mine: null,
+      flag: null,
       waiting: null,
       actions: [],
       deadline,

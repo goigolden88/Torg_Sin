@@ -155,7 +155,7 @@ export async function feed(cdp: Cdp, size: Size, startServer: ServerModule['star
       const box = feed && feed.offsetParent !== null ? feed.getBoundingClientRect() : null
       return { feed: box && { left: box.left, right: box.right }, open: { left: document.querySelector('.room-split-open').getBoundingClientRect().left } }
     })()`)
-    if (size.width >= 1024) {
+    if (size.width >= 1280) {
       if (!split.feed || split.feed.right > split.open.left) throw new Error('На компьютере лента не слева от спора: ' + JSON.stringify(split))
       await anya.waitIn('.room-split-feed .feed-card.is-current', 'В субботу на даче будет дождь')
     } else if (split.feed) throw new Error('На телефоне рядом со спором видна лента')

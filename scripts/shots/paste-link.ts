@@ -1,4 +1,5 @@
 import { ANDROID_UA, api, Device, HOME_NOTE, IPHONE_UA, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
+import { toMembers } from './members.ts'
 
 // «Вставить ссылку» и заметка про экран «Домой» (#56). Свой запасной сервер — ссылки с ?server=.
 // Приложение с экрана «Домой» на iPhone: пустые «Мои комнаты» с полем; не ссылка — текст;
@@ -68,6 +69,7 @@ export async function pasteLink(cdp: Cdp, size: Size, startServer: ServerModule[
     await app.waitText('Участники')
     await app.waitText('Женя')
     if (await has(app, HOME_NOTE)) throw new Error('Заметка про экран «Домой» — в приложении с экрана «Домой»')
+    await toMembers(app) // список участников — во вкладке «Участники» (#169)
     const members = await app.eval<number>(`document.querySelectorAll('.members > li').length`)
     if (members !== 2) throw new Error('В комнате приложения участников: ' + members)
     await app.goto(SITE + '#/')

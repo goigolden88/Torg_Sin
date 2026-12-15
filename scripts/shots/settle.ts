@@ -5,7 +5,7 @@ import { api, chatCall, confirmTwice, Device, PASSWORD, SITE, type Cdp, type Ser
 // (+900 ₽) — обе стороны отметили одинаково, окончательно сразу; пари 3: Аня — Гена, отметки разошлись,
 // гарант Боря решил за Аню (+200 ₽, ждёт окончательности); событие с её ставкой 500 ₽ — «в игре».
 // Вера перевела Ане 400 ₽ — «ждёт подтверждения». Комната «по ставкам»: сначала пусто («ждут
-// окончательности — 1»), блок в комнате, «Расчёт» с долгом, окно «Перевёл» (частями — 100 ₽); комната
+// окончательности — 1»), вкладка «Расчёт» со знаком (#169), «Расчёт» с долгом, окно «Перевёл» (частями — 100 ₽); комната
 // «меньше переводов» (выбрана при создании): окно смены режима до переводов, «Расчёт» после перевода;
 // форма создания с выбором режима; комната на очки — «Таблица очков» без кнопок; карточки комнат
 export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
@@ -120,12 +120,12 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await finals(stakes)
     await veraSends(stakes)
     await host.goto(`${SITE}#/room/${stakes.room.roomId}`)
-    await host.waitIn('section[aria-label="Расчёт"]', 'Ваш итог: +600 ₽ по 2 пари')
-    await host.waitIn('section[aria-label="Расчёт"]', 'Вам должны 200 ₽')
+    // Блока «Расчёт» в комнате нет (#169): у вкладки «Расчёт» — сколько вам должны со знаком
+    await host.waitIn('.room-tabs a[href$="/settle"]', '+200 ₽')
     await noScroll('Комната с расчётом')
     await host.shot('111-komnata-blok-raschyot')
 
-    await host.press('Ваш итог')
+    await host.press('Расчёт')
     await host.waitIn(MAIN, 'Вы должны:')
     for (const text of [
       'Итог',
@@ -211,8 +211,9 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await mark(pts.rooms, game, pts.room.key, 'author')
     await mark(pts.rooms, game, borya.key, 'author')
     await claim(pts.room.roomId, pts.room.key)
-    await host.waitIn('section[aria-label="Таблица очков"]', 'Ваш итог: +30 очков по 1 пари')
-    await host.press('Ваш итог')
+    // Комната на очки (#169): вкладка «Очки» вместо «Расчёта», без числа
+    await host.waitIn('.room-tabs a[href$="/settle"]', 'Очки')
+    await host.press('Очки')
     await host.waitIn(MAIN, 'Таблица очков')
     await host.waitIn(MAIN, 'Все участники')
     const first = await host.eval<string>(`document.querySelector('.settle-table tbody th').innerText`)

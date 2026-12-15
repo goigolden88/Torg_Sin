@@ -14,11 +14,11 @@ import { chancePercents, formatChance, formatOdds, poolOdds } from '../rules/poo
 import type { ChoiceView, EventView, LotView, OfferView } from '../rules/protocol'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, type SavedRoom } from '../store/db'
 import { choiceHref, choiceOutcomeOf, choicePastNow, myOption, myStake, optionTitle, phaseText, recipientLine } from './choiceParts'
-import { eventHref, money, nameOf } from './eventParts'
+import { eventHref, money, nameOf, subjectFlagText } from './eventParts'
 import { eventPastAt, historyItems, myResultText, offerPastNow, type HistoryItem } from './historyParts'
 import { lotHref, lotOutcomeOf, lotPastNow, lotState, lotStatusText, lotRoomOf, nextLotBid } from './lotParts'
 import { iAmDropped, roomClosed } from './memberParts'
-import { offerHref, offerOutcomeOf, offerState, roomRolesOf, stakesLine, stakesOf, who } from './offerParts'
+import { offerHref, offerOutcomeOf, offerState, offerSubjectFlagText, roomRolesOf, stakesLine, stakesOf, who } from './offerParts'
 import { deadlineText, roomTasks, type Task } from './summaryParts'
 
 export type FeedKind = 'event' | 'offer' | 'lot' | 'choice'
@@ -51,6 +51,7 @@ export type FeedCard = {
   big: FeedBig | null
   basis: string // основание числа: «банк 750 ₽, на „Да“ 300 ₽ — коэффициент 2,5 · ставок: 2»
   mine: string | null // ваша позиция: «вы: 300 ₽ на „Да“»; не участвуете — null
+  flag: string | null // пометка Р-26: «⚑ Аня — предмет спора — ставит на себя: 300 ₽ на „Да“»; нет — null
   waiting: string | null // ждёт вас — что (дело «Сводки»): «вы в суде — ваш голос»; иначе null
   actions: FeedAction[]
   deadline: number | null // ближайший срок; у окончательного — когда стал прошедшим
@@ -120,6 +121,7 @@ function eventCard(room: SavedRoom, e: EventView, now: number, may: boolean, tim
     big,
     basis,
     mine: mine.length > 0 ? 'вы: ' + mine.join(', ') : null,
+    flag: subjectFlagText(room, e),
     waiting: null,
     actions,
     deadline,
@@ -158,7 +160,18 @@ function offerCard(room: SavedRoom, o: OfferView, now: number, may: boolean, tim
   const ends = auction ? auction.endsAt : o.closesAt
   const deadline = open ? ends : o.expectedAt > now ? o.expectedAt : null
   const phase = open ? (auction ? 'торг' : 'приём') : (OFFER_PHASE[offerOutcomeOf(room, o, now)?.phase ?? ''] ?? 'принято')
-  const mine = o.authorId === me ? 'ваше пари' : o.accepted?.by === me ? 'вы приняли' : (o.bidding?.bids ?? []).some((b) => b.by === me) ? 'ваше встречное есть' : null
+  // Встречное в торге: лучшее ли оно — как у лота («вас перебили»)
+  const myBid = (o.bidding?.bids ?? []).some((b) => b.by === me)
+  const mine =
+    o.authorId === me
+      ? 'ваше пари'
+      : o.accepted?.by === me
+        ? 'вы приняли'
+        : myBid
+          ? o.bidding?.best?.by === me
+            ? 'ваше встречное — лучшее'
+            : 'ваше встречное — вас перебили'
+          : null
   const actions: FeedAction[] = []
   if (may && open && !auction && checkAccept(state, me, roomRolesOf(room), now) === null) {
     actions.push({ label: s ? `Принять ${sum(s.taker)}` : 'Принять', href, tone: 'main' })
@@ -172,6 +185,7 @@ function offerCard(room: SavedRoom, o: OfferView, now: number, may: boolean, tim
     big,
     basis: stakesLine(room, o, now),
     mine,
+    flag: offerSubjectFlagText(room, o),
     waiting: null,
     actions,
     deadline,
@@ -209,6 +223,7 @@ function lotCard(room: SavedRoom, l: LotView, now: number, may: boolean, timeZon
     big,
     basis,
     mine,
+    flag: null,
     waiting: null,
     actions,
     deadline,
@@ -239,6 +254,7 @@ function choiceCard(room: SavedRoom, c: ChoiceView, now: number, timeZone?: stri
     big,
     basis,
     mine,
+    flag: null,
     waiting: null,
     actions: [],
     deadline,
@@ -265,6 +281,7 @@ function finalCard(room: SavedRoom, item: HistoryItem): FeedCard {
     big: null,
     basis: '',
     mine: item.mine.kind === 'none' ? null : myResultText(item.mine, room.currency),
+    flag: null,
     waiting: null,
     actions: [],
     deadline: item.at,
