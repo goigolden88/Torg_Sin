@@ -3,6 +3,8 @@ import { checkChoiceOption, checkChoiceStake, drawChoice, NEED_OPTION, ONE_OPTIO
 import type { ChoiceView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import {
+  choiceBars,
+  choiceBasisLine,
   choiceDebtLine,
   choiceDebtsOf,
   choiceHowLines,
@@ -24,6 +26,9 @@ import {
   phaseText,
   recipientLine,
   stakeAskText,
+  stakeChips,
+  stakeRows,
+  stakesEmptyText,
   winnerLine,
 } from './choiceParts'
 import { choiceItem, historyItems } from './historyParts'
@@ -266,5 +271,70 @@ describe('choiceParts: итог, «Расчёт», «История»', () => {
     const member = (total: object) => ({ memberId: 'A', total: { ...zero, ...total }, pending: zero, inPlay: zero, sent: 0, received: 0, balance: 0 })
     expect(nothingFinal({ mode: 'stakes', members: [member({ choices: 0 })], transfers: [], suggestions: [] })).toBe(true)
     expect(nothingFinal({ mode: 'stakes', members: [member({ amount: 500, choices: 1 })], transfers: [], suggestions: [] })).toBe(false)
+  })
+})
+
+describe('choiceParts: выбор устройством пула (#171)', () => {
+  const open = { status: 'open', winner: null } as const
+
+  it('полосы: сумма, доля от вложенного (в сумме 100 %), лидер, мой вариант, цвет по месту', () => {
+    expect(choiceBars(choice(), 'V', open)).toEqual([
+      { id: '1', title: 'Ладога', total: 80000, share: 80000 / 120000, percent: 67, mark: 'lead', mine: true, tone: 'series-1' },
+      { id: '2', title: 'Карелия', total: 40000, share: 40000 / 120000, percent: 33, mark: null, mine: false, tone: 'series-2' },
+      { id: 'o3', title: 'Выборг', total: 0, share: 0, percent: 0, mark: null, mine: false, tone: 'series-3' },
+    ])
+  })
+
+  it('поровну наверху — «поровну» у каждого, не лидер; решён — «победил»; вкладов нет — без процентов и без лидера', () => {
+    const tie = choice({
+      stakes: [
+        { id: 's1', at: 1, by: 'V', option: '1', amount: 20000 },
+        { id: 's2', at: 2, by: 'G', option: '2', amount: 20000 },
+      ],
+    })
+    expect(choiceBars(tie, 'V', open).map((b) => b.mark)).toEqual(['tie', 'tie', null])
+    expect(choiceBars(tie, 'V', { status: 'decided', winner: '2' }).map((b) => b.mark)).toEqual([null, 'won', null])
+    const none = choiceBars(choice({ stakes: [] }), 'V', open)
+    expect(none.map((b) => [b.mark, b.percent, b.share])).toEqual([
+      [null, null, 0],
+      [null, null, 0],
+      [null, null, 0],
+    ])
+  })
+
+  it('строка основания: всего вложено и лидер / поровну / победил; фаза вариантов — когда появятся суммы', () => {
+    expect(plain(choiceBasisLine(room, choice(), open))).toBe('Всего вложено 1 200 ₽ · лидер „Ладога“ — 800 ₽')
+    expect(plain(choiceBasisLine(room, choice(), { status: 'decided', winner: '1' }))).toBe('Всего вложено 1 200 ₽ · победил „Ладога“ — 800 ₽')
+    const tie = choice({
+      stakes: [
+        { id: 's1', at: 1, by: 'V', option: '1', amount: 20000 },
+        { id: 's2', at: 2, by: 'G', option: '2', amount: 20000 },
+      ],
+    })
+    expect(plain(choiceBasisLine(room, tie, { status: 'draw', winner: null }))).toBe('Всего вложено 400 ₽ · поровну: „Ладога“ и „Карелия“ — по 200 ₽')
+    expect(choiceBasisLine(room, choice({ stakes: [] }), open)).toBe('Вкладов пока нет')
+    expect(choiceBasisLine(room, choice({ stakes: [] }), { status: 'failed', winner: null })).toBe('Вкладов не было')
+    expect(choiceBasisLine(room, choice({ stakes: [] }), { status: 'options', winner: null })).toMatch(/^Вклады — с .+: тогда появятся суммы\.$/)
+  })
+
+  it('вклады — фильтром и порядком пула: «Все · <варианты> · Мои» с числами, новые / старые / больше / меньше', () => {
+    const c = choice()
+    const ids = (filter: Parameters<typeof stakeRows>[2], sort: Parameters<typeof stakeRows>[3]) => stakeRows(c, 'V', filter, sort).map((s) => s.id)
+    expect(ids('all', 'new')).toEqual(['s3', 's2', 's1'])
+    expect(ids('all', 'big')).toEqual(['s1', 's3', 's2'])
+    expect(ids({ outcome: '1' }, 'small')).toEqual(['s2', 's1'])
+    expect(ids('mine', 'old')).toEqual(['s1'])
+    expect(stakeChips(c, 'V').map((x) => [x.label, x.count, x.tone])).toEqual([
+      ['Все', 3, null],
+      ['Ладога', 2, 'series-1'],
+      ['Карелия', 1, 'series-2'],
+      ['Выборг', 0, 'series-3'],
+      ['Мои', 1, null],
+    ])
+    expect(stakesEmptyText('all', 0, 'open')).toBe('Вкладов пока нет.')
+    expect(stakesEmptyText('all', 0, 'options')).toBe('Вкладов пока нет: вклады — после фазы вариантов.')
+    expect(stakesEmptyText('all', 0, 'failed')).toBe('Вкладов не было.')
+    expect(stakesEmptyText('mine', 3, 'open')).toBe('Вы ещё не вкладывали.')
+    expect(stakesEmptyText({ outcome: 'o3' }, 3, 'open')).toBe('В этот вариант вкладов нет.')
   })
 })

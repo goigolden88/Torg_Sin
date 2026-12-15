@@ -1231,39 +1231,99 @@ h3 {
   }
 }
 
-/* «Выбор» (Р-39): вариант — карточкой как строка списка; сумма — крупно; свой и победивший — рамкой */
-.choice-options {
-  margin: 1rem 0;
+/* Лот (#171, устройством пула): лучшая ставка крупно и кто — под названием; у лучшей в «Ставках» — рамка */
+.lot-best {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  margin: 0.75rem 0 0;
 }
 
-.choice-option {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-height: var(--tap);
-  padding: 0.75rem var(--pad);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+.lot-best-value {
+  flex: none;
+  font-size: clamp(1.6rem, 7vw, 2rem);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lot-best-who {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
 
-.choice-option .badge {
+.feed-row.best {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.feed-row .badge {
   margin-left: 0.5rem;
 }
 
-.choice-option.mine {
-  border-color: var(--accent);
+/* «Выбор» (Р-39; полосами — #171): вариант — название и сумма с долей строкой, полоса его цветом под ними
+   (ширина — доля от всего вложенного); лидер и победивший — значком, свой — «ваш» */
+.choice-bars {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-.choice-option.won {
-  border-left: 3px solid var(--yes);
+.choice-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
 }
 
-.choice-total {
+.choice-bar-title {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.choice-bar .badge {
+  margin-left: 0.5rem;
+}
+
+.choice-bar-sum {
+  color: var(--c);
   font-size: 1.1rem;
+  font-weight: 800;
+  text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.choice-bar-sum .hint {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.choice-bar-track {
+  grid-column: 1 / -1;
+  display: block;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.choice-bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--c);
+}
+
+.choice-bar.lead .choice-bar-track,
+.choice-bar.won .choice-bar-track {
+  height: 0.75rem;
 }
 
 .choice-result {

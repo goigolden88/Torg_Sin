@@ -7,8 +7,14 @@ import { lotItem, historyItems } from './historyParts'
 import {
   afterLine,
   bestLine,
+  lotBasisLine,
+  lotBest,
   lotBidAskText,
+  lotBidButton,
+  lotBidChips,
   lotBidHint,
+  lotBidRows,
+  lotBidsEmptyText,
   lotDebtLine,
   lotDebts,
   lotHref,
@@ -266,5 +272,51 @@ describe('lotParts: «Расчёт» и «История»', () => {
     const items = historyItems(room, [], [], END + 6, [got, unsold, lot({ id: 'L3', closesAt: END + DAY, endsAt: END + DAY })])
     expect(items.map((x) => x.id)).toEqual(['L1', 'L2'])
     expect(items[1].mine).toEqual({ kind: 'none' })
+  })
+})
+
+describe('lotParts: лот устройством пула (#171)', () => {
+  it('лучшая ставка крупно: пока торг идёт — «лучшая · кто», после — «выиграла · кто», без ставок — старт', () => {
+    expect(plain(lotBest(room, lot(), lotOutcomeOf(room, lot(), END - 1)))).toEqual({ amount: 150000, label: 'лучшая · Гена' })
+    expect(plain(lotBest(as('G'), lot(), lotOutcomeOf(room, lot(), END - 1)))).toEqual({ amount: 150000, label: 'лучшая · Гена (вы)' })
+    expect(plain(lotBest(room, lot(), lotOutcomeOf(room, lot(), END + 1)))).toEqual({ amount: 150000, label: 'выиграла · Гена' })
+    const empty = lot({ bids: [] })
+    expect(lotBest(room, empty, lotOutcomeOf(room, empty, END - 1))).toEqual({ amount: 100000, label: 'старт · ставок нет' })
+    expect(lotBest(room, empty, lotOutcomeOf(room, empty, END + 1))).toEqual({ amount: 100000, label: 'старт · ставок не было' })
+  })
+
+  it('строка основания: старт, шаг, число ставок; пока торг идёт — с какой суммы следующая', () => {
+    expect(plain(lotBasisLine(lot(), 'RUB', true))).toBe(`Старт 1${N}000${N}₽ · шаг 100${N}₽ · ставок: 2 · следующая — от 1${N}600${N}₽`)
+    expect(plain(lotBasisLine(lot(), 'RUB', false))).toBe(`Старт 1${N}000${N}₽ · шаг 100${N}₽ · ставок: 2`)
+    expect(plain(lotBasisLine(lot({ bids: [] }), 'RUB', true))).toBe(`Старт 1${N}000${N}₽ · шаг 100${N}₽ · ставок нет · следующая — от 1${N}000${N}₽`)
+  })
+
+  it('кнопка билета: «Перебить: N», первая — «Сделать ставку: N», лучшая моя — «Поднять ставку: N»; не сумма — без числа', () => {
+    expect(plain(lotBidButton(lot(), 'V', 160000, 'RUB'))).toBe(`Перебить: 1${N}600${N}₽`)
+    expect(lotBidButton(lot(), 'V', null, 'RUB')).toBe('Перебить')
+    expect(plain(lotBidButton(lot({ bids: [] }), 'V', 100000, 'RUB'))).toBe(`Сделать ставку: 1${N}000${N}₽`)
+    expect(plain(lotBidButton(lot(), 'G', 160000, 'RUB'))).toBe(`Поднять ставку: 1${N}600${N}₽`)
+  })
+
+  it('ставки — фильтром и порядком пула: «Все · Мои», новые / старые / больше / меньше', () => {
+    const l = lot({
+      bids: [
+        { id: 'b1', at: 10, by: 'V', amount: 100000 },
+        { id: 'b2', at: 20, by: 'G', amount: 150000 },
+        { id: 'b3', at: 30, by: 'V', amount: 160000 },
+      ],
+    })
+    const ids = (filter: Parameters<typeof lotBidRows>[2], sort: Parameters<typeof lotBidRows>[3]) => lotBidRows(l, 'V', filter, sort).map((b) => b.id)
+    expect(ids('all', 'new')).toEqual(['b3', 'b2', 'b1'])
+    expect(ids('all', 'old')).toEqual(['b1', 'b2', 'b3'])
+    expect(ids('all', 'small')).toEqual(['b1', 'b2', 'b3'])
+    expect(ids('mine', 'big')).toEqual(['b3', 'b1'])
+    expect(lotBidChips(l, 'V')).toEqual([
+      { filter: 'all', label: 'Все', count: 3, tone: null },
+      { filter: 'mine', label: 'Мои', count: 2, tone: null },
+    ])
+    expect(lotBidsEmptyText(0, true)).toBe('Ставок пока нет.')
+    expect(lotBidsEmptyText(0, false)).toBe('Ставок не было.')
+    expect(lotBidsEmptyText(3, true)).toBe('Вы не ставили.')
   })
 })
