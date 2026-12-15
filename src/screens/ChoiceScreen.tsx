@@ -1,24 +1,43 @@
-// Экран выбора (этап 7, Р-09, Р-39): вопрос, получатель (подпись «касса»), фаза и сколько осталось, сроки
-// («варианты до», «вклады до» с продлениями и «не позже …»), варианты — с суммами и вкладчиками (вклады
-// видны всем, Р-11). Действия — по правам из правил (choice.ts) на часах сервера, без своих проверок: в фазе
-// вариантов — «Добавить вариант» (checkChoiceOption), в фазе вкладов — «Вложить» (checkChoiceStake: только
-// в один вариант — докладывать в свой). Итог — победитель, «ничья — решил жребий», кто сколько должен
-// получателю (choiceDebts). Каждое действие — окном подтверждения с синхронным замком и номером запроса
-// (Р-13). Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное, действия закрыты.
-// Рядом (от 1280 px) или ниже — список выборов комнаты (ChoiceList). Прошедший выбор — «Назад» в «Историю»
+// Экран выбора (этап 7, Р-09, Р-39; вид — устройством пула, Р-50, #171). Сверху — строка статуса (фаза и
+// сколько осталось), вопрос, варианты полосами с суммой и долей, лидер (choiceBars), строка основания
+// «Всего вложено … · лидер „…“ — …». Ниже — вкладки «Вклады · Условия · Исход»: вклады (видны всем, Р-11) с
+// фильтром «Все · <варианты> · Мои» и порядком новые / старые / больше / меньше (betParts.ts, как у пула);
+// условия — фаза, сроки («варианты до», «вклады до» с продлениями и «не позже …»), кто начал и кто предложил
+// варианты; исход — получатель (подпись «касса»), победитель, «ничья — решил жребий», кто сколько должен
+// получателю (choiceDebts), как это работает. Вкладку не выбирали — пока выбор идёт, «Вклады», потом
+// «Исход». Действия — по правам из правил (choice.ts) на часах сервера, без своих проверок, билетом внизу:
+// в фазе вариантов — «Добавить вариант» (checkChoiceOption), в фазе вкладов — вариант и вклад
+// (checkChoiceStake: только в один вариант — докладывать в свой). Каждое действие — окном подтверждения с
+// синхронным замком и номером запроса (Р-13). Состояние — с сервера раз в 5 с (useRoom); нет связи —
+// последнее известное, действия закрыты. Ниже (до 1280 px) — список выборов комнаты (ChoiceList). Прошедший
+// выбор — «Назад» в «Историю»
 import { useCallback, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { addChoiceOption, stakeChoice, type Result } from '../api'
 import type { ChatNews } from '../rules/chat'
-import { checkChoiceOption, checkChoiceStake, choiceDebts, checkOptionTitle, MAX_CHOICE_OPTION, MAX_CHOICE_OPTIONS, NEED_OPTION } from '../rules/choice'
+import {
+  checkChoiceOption,
+  checkChoiceStake,
+  choiceDebts,
+  checkOptionTitle,
+  MAX_CHOICE_OPTION,
+  MAX_CHOICE_OPTIONS,
+  NEED_OPTION,
+  type ChoiceOutcome,
+} from '../rules/choice'
 import { currency as currencyOf, isCurrencyCode, parseAmount } from '../rules/currency'
 import { formatDateTime } from '../rules/date'
+import { formatChance } from '../rules/pool'
 import type { ChoiceView } from '../rules/protocol'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedChoices, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
+import { BetFilterBar } from './BetFilterBar'
+import { addToAmount, outcomeTone, QUICK_SUMS, toneClass, type BetFilter, type BetSort } from './betParts'
 import { ChoiceList, ChoiceStatusLine } from './ChoiceList'
 import {
+  choiceBars,
+  choiceBasisLine,
   choiceHowLines,
   choiceOutcomeOf,
   choicePastNow,
@@ -26,11 +45,13 @@ import {
   choiceState,
   debtLine,
   myOption,
-  optionStakers,
   optionTitle,
   phaseText,
   recipientLine,
   stakeAskText,
+  stakeChips,
+  stakeRows,
+  stakesEmptyText,
   winnerLine,
 } from './choiceParts'
 import { ChatButton } from './ChatButton'
@@ -52,12 +73,23 @@ type Ask = {
   run: (requestId: string) => Promise<Result<{ v: number }>>
 }
 
+type Tab = 'stakes' | 'terms' | 'outcome'
+
+const TABS: readonly { key: Tab; label: string }[] = [
+  { key: 'stakes', label: 'Вклады' },
+  { key: 'terms', label: 'Условия' },
+  { key: 'outcome', label: 'Исход' },
+]
+
 export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; choiceId: string; onUpdate: (room: SavedRoom) => void }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const choice = savedChoices(room).find((c) => c.id === choiceId)
   const now = useServerNow(clock, !!choice)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [round, setRound] = useState(0) // действие удалось — формы снова пустые
+  const [tab, setTab] = useState<Tab | null>(null) // null — не выбирали: по фазе
+  const [filter, setFilter] = useState<BetFilter>('all')
+  const [sort, setSort] = useState<BetSort>('new')
   const busy = useRef(false) // идёт запрос — окно не закрывается
   // Прошедший выбор живёт в «Истории» — «Назад» туда; идущий — в комнату
   const back = choice && choicePastNow(choice, now) !== null ? historyHref(room.id) : '#/room/' + room.id
@@ -92,120 +124,103 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
   const mayAdd = !dropped && checkChoiceOption(state, me, null, croom, now) === NEED_OPTION && c.options.length < MAX_CHOICE_OPTIONS
   const stakeable = dropped ? [] : c.options.filter((o) => checkChoiceStake(state, me, o.id, 1, croom, now) === null)
   const mine = myOption(c, me)
-  const showTotals = out.status !== 'options'
   const winner = winnerLine(room, c, out)
   const debts = choiceDebts(state, now) // у решённого — и между опросами, как у сервера
+  const going = out.status === 'options' || out.status === 'open'
+  // Вкладку не выбирали — пока выбор идёт, «Вклады», после — «Исход»
+  const shown: Tab = tab ?? (going ? 'stakes' : 'outcome')
 
+  // Как у пула (#170): сверху «выбор крупно» (.event-main), ниже вкладки и действия (.event-side), билет
+  // вклада (в фазе вариантов — «Добавить вариант») — последним, прижат к низу экрана (styles.css)
   return (
     <div className="card event choice">
       <div className="event-main">
         <BackLink href={back} />
-        <h2 className="event-title">{c.question}</h2>
-        <ul className="offer-facts" aria-label="Условия выбора">
-          <li>
-            <span className="hint">Получатель</span>
-            <span>{recipientLine(room, c)}</span>
-          </li>
-          <li>
-            <span className="hint">Фаза</span>
-            <span>{phaseText(out.status)}</span>
-          </li>
-          <li>
-            <span className="hint">Варианты до</span>
-            <span>{formatDateTime(c.optionsUntil)}</span>
-          </li>
-          <li>
-            <span className="hint">Вклады до</span>
-            <span>
-              {formatDateTime(out.endsAt)}
-              {out.endsAt > c.closesAt ? ` (продлены с ${formatDateTime(c.closesAt)})` : ''}, не позже {formatDateTime(c.latestEnd)}
-            </span>
-          </li>
-          <li>
-            <span className="hint">Предложил(а)</span>
-            <span>
-              {who(room, c.authorId)}, {formatDateTime(c.at)}
-            </span>
-          </li>
-        </ul>
-        <p>
+        <p className="event-step">
           <ChoiceStatusLine choice={c} now={now} />
         </p>
+        <h2 className="event-title">{c.question}</h2>
+        <Bars room={room} choice={c} out={out} />
+        <p className="event-basis">{choiceBasisLine(room, c, out)}</p>
         {sync.state === 'fail' && <p className="error">{sync.text}</p>}
+      </div>
 
-        {winner && (
-          <section className="auction-result choice-result" aria-label="Итог выбора">
-            <p className="outcome-head approved">{winner}.</p>
-            {out.how === 'draw' && c.draw && (
-              <p className="hint">
-                В конце — ничья между {c.draw.options.map((o) => optionTitle(c, o)).join(' и ')}: решил жребий сервера {formatDateTime(c.draw.at)}.
-              </p>
-            )}
-            {debts.length > 0 ? (
-              <>
-                <p>Должны получателю — {nameOf(room, c.recipientId)}:</p>
-                <ul className="choice-debts">
-                  {debts.map((d) => (
-                    <li key={d.from} className={d.from === me || d.to === me ? 'mine' : undefined}>
-                      {debtLine(room, d)}
-                    </li>
-                  ))}
-                </ul>
-                <p className="hint">Долги — уже в «Расчёте». Вложившиеся в другие варианты не платят.</p>
-              </>
-            ) : (
-              <p className="hint">Никто никому не должен: в победивший вариант вложил только получатель.</p>
-            )}
-          </section>
-        )}
-        {out.status === 'failed' && (
-          <p className="hint">
-            {out.failed === 'options' ? 'К «варианты до» было меньше двух вариантов' : 'Никто не вложил'} — выбор не состоялся, никто никому не должен.
-          </p>
-        )}
-        {out.status === 'draw' && <p className="hint">Вклады закончились ничьей и продления исчерпаны — победителя выберет жребий сервера.</p>}
-
-        <section className="choice-options" aria-label="Варианты">
-          <h3>Варианты</h3>
-          {c.options.length === 0 ? (
-            <p className="hint">Вариантов пока нет.</p>
-          ) : (
-            <ul className="event-list">
-              {c.options.map((o) => {
-                const stakers = optionStakers(room, c, o.id)
-                return (
-                  <li key={o.id} className={'choice-option' + (o.id === out.winner ? ' won' : '') + (o.id === mine ? ' mine' : '')}>
-                    <span className="event-name">
-                      „{o.title}“{o.id === out.winner && <span className="badge">победил</span>}
-                      {o.id === mine && <span className="badge muted">ваш</span>}
-                    </span>
-                    {showTotals && <span className="choice-total">{money(o.total, room.currency)}</span>}
-                    <span className="hint">предложил(а) {who(room, o.by)}</span>
-                    {showTotals && <span className="hint">{stakers.length > 0 ? 'вклады: ' + stakers.join(', ') : 'вкладов нет'}</span>}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {out.status === 'options' && <p className="hint">Вклады — с {formatDateTime(c.optionsUntil)}: тогда появятся суммы.</p>}
-        </section>
-
-        {mayAdd && <OptionPanel key={'o' + round} room={room} choice={c} clock={clock} busy={busy} online={online} onAsk={setAsk} />}
-        {stakeable.length > 0 && (
-          <StakePanel key={'s' + round} room={room} choice={c} options={stakeable.map((o) => o.id)} mine={mine} clock={clock} busy={busy} online={online} onAsk={setAsk} />
-        )}
-        {(mayAdd || stakeable.length > 0) && !online && <p className="hint">Действия — когда есть связь с сервером.</p>}
-        {mayCallChat(room) && <ChatButton room={room} screen={{ kind: 'choice', id: c.id }} news={choiceNews(c, out.status, out.winner)} />}
-
-        <div className="offer-summary" aria-label="Как это работает">
-          {choiceHowLines(nameOf(room, c.recipientId) + (c.cashbox ? ' — касса' : '')).map((line) => (
-            <p key={line}>{line}</p>
+      <div className="event-side">
+        <div className="event-tabs" role="tablist" aria-label="О выборе">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              id={'choice-tab-' + t.key}
+              className="event-tab"
+              type="button"
+              role="tab"
+              aria-selected={shown === t.key}
+              aria-controls="choice-panel"
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+              {t.key === 'stakes' && c.stakes.length > 0 && <span className="event-tab-count"> {c.stakes.length}</span>}
+            </button>
           ))}
         </div>
-      </div>
-      <div className="event-side">
+        <div className="event-panel" id="choice-panel" role="tabpanel" aria-labelledby={'choice-tab-' + shown}>
+          {shown === 'stakes' && <Stakes room={room} choice={c} status={out.status} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />}
+          {shown === 'terms' && <Terms room={room} choice={c} endsAt={out.endsAt} status={out.status} />}
+          {shown === 'outcome' && (
+            <section className="tab-outcome" aria-label="Исход выбора">
+              <p>
+                <span className="hint">Получатель — </span>
+                {recipientLine(room, c)}
+              </p>
+              {winner && (
+                <section className="auction-result choice-result" aria-label="Итог выбора">
+                  <p className="outcome-head approved">{winner}.</p>
+                  {out.how === 'draw' && c.draw && (
+                    <p className="hint">
+                      В конце — ничья между {c.draw.options.map((o) => optionTitle(c, o)).join(' и ')}: решил жребий сервера {formatDateTime(c.draw.at)}.
+                    </p>
+                  )}
+                  {debts.length > 0 ? (
+                    <>
+                      <p>Должны получателю — {nameOf(room, c.recipientId)}:</p>
+                      <ul className="choice-debts">
+                        {debts.map((d) => (
+                          <li key={d.from} className={d.from === me || d.to === me ? 'mine' : undefined}>
+                            {debtLine(room, d)}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="hint">Долги — уже в «Расчёте». Вложившиеся в другие варианты не платят.</p>
+                    </>
+                  ) : (
+                    <p className="hint">Никто никому не должен: в победивший вариант вложил только получатель.</p>
+                  )}
+                </section>
+              )}
+              {out.status === 'failed' && (
+                <p className="hint">
+                  {out.failed === 'options' ? 'К «варианты до» было меньше двух вариантов' : 'Никто не вложил'} — выбор не состоялся, никто никому не должен.
+                </p>
+              )}
+              {out.status === 'draw' && <p className="hint">Вклады закончились ничьей и продления исчерпаны — победителя выберет жребий сервера.</p>}
+              {going && <p className="hint">Итог — когда закончатся вклады: {formatDateTime(out.endsAt)}, не позже {formatDateTime(c.latestEnd)}.</p>}
+              <div className="offer-summary" aria-label="Как это работает">
+                {choiceHowLines(nameOf(room, c.recipientId) + (c.cashbox ? ' — касса' : '')).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {mayCallChat(room) && <ChatButton room={room} screen={{ kind: 'choice', id: c.id }} news={choiceNews(c, out.status, out.winner)} />}
         <ChoiceList room={room} clock={clock} current={c.id} />
       </div>
+
+      {mayAdd && <OptionPanel key={'o' + round} room={room} choice={c} clock={clock} busy={busy} online={online} onAsk={setAsk} />}
+      {stakeable.length > 0 && (
+        <StakeTicket key={'s' + round} room={room} choice={c} options={stakeable.map((o) => o.id)} mine={mine} clock={clock} busy={busy} online={online} onAsk={setAsk} />
+      )}
 
       {ask && (
         <ConfirmAct
@@ -234,6 +249,126 @@ function choiceNews(c: ChoiceView, status: ChoiceNewsState, winner: string | nul
 }
 
 type ChoiceNewsState = Extract<ChatNews, { kind: 'choice' }>['state']
+
+// Варианты полосами (choiceBars): название, сумма и доля от всего вложенного, полоса цветом варианта; у
+// лидера — «лидер», при равных наверху — «поровну», у решённого — «победил»; мой — «ваш». Фаза вариантов —
+// без сумм: название и кто предложил
+function Bars({ room, choice, out }: { room: SavedRoom; choice: ChoiceView; out: ChoiceOutcome }) {
+  if (choice.options.length === 0) return <p className="hint">Вариантов пока нет.</p>
+  const sums = out.status !== 'options'
+  const MARK = { lead: 'лидер', tie: 'поровну', won: 'победил' } as const
+  return (
+    <ul className="choice-bars" aria-label="Варианты">
+      {choiceBars(choice, room.memberId, out).map((b, i) => (
+        <li key={b.id} className={'choice-bar ' + toneClass(b.tone) + (b.mark ? ' ' + b.mark : '') + (b.mine ? ' mine' : '')}>
+          <span className="choice-bar-title">
+            {b.title}
+            {b.mark && <span className={'badge' + (b.mark === 'tie' ? ' muted' : '')}>{MARK[b.mark]}</span>}
+            {b.mine && <span className="badge muted">ваш</span>}
+          </span>
+          {sums ? (
+            <span className="choice-bar-sum">
+              {money(b.total, room.currency)}
+              {b.percent !== null && <span className="hint"> · {formatChance(b.share, b.percent)}</span>}
+            </span>
+          ) : (
+            <span className="hint">предложил(а) {who(room, choice.options[i].by)}</span>
+          )}
+          {sums && (
+            <span className="choice-bar-track" aria-hidden="true">
+              <span className="choice-bar-fill" style={{ width: `${b.share * 100}%` }} />
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// Вкладка «Вклады»: фильтр «Все · <варианты> · Мои» и порядок (как у пула, betParts.ts); кто, сколько во что,
+// когда
+function Stakes({
+  room,
+  choice,
+  status,
+  filter,
+  sort,
+  onFilter,
+  onSort,
+}: {
+  room: SavedRoom
+  choice: ChoiceView
+  status: ChoiceOutcome['status']
+  filter: BetFilter
+  sort: BetSort
+  onFilter: (filter: BetFilter) => void
+  onSort: (sort: BetSort) => void
+}) {
+  const rows = stakeRows(choice, room.memberId, filter, sort)
+  return (
+    <section aria-label="Вклады" className="bets">
+      {choice.stakes.length > 0 && (
+        <BetFilterBar chips={stakeChips(choice, room.memberId)} filter={filter} sort={sort} label="Какие вклады показать" onFilter={onFilter} onSort={onSort} />
+      )}
+      {rows.length === 0 ? (
+        <p className="hint">{stakesEmptyText(filter, choice.stakes.length, status)}</p>
+      ) : (
+        <ul className="feed">
+          {rows.map((s) => (
+            <li key={s.id} className="feed-row">
+              <span className="feed-who">{who(room, s.by)}</span>
+              <span>
+                {money(s.amount, room.currency)} в {optionTitle(choice, s.option)}
+              </span>
+              <span className="hint">{formatDateTime(s.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+// Вкладка «Условия»: фаза, сроки вариантов и вкладов (продлены — с какого, «не позже …»), кто начал, варианты
+// и кто их предложил
+function Terms({ room, choice, endsAt, status }: { room: SavedRoom; choice: ChoiceView; endsAt: number; status: ChoiceOutcome['status'] }) {
+  return (
+    <section aria-label="Условия" className="terms">
+      <ul className="offer-facts" aria-label="Условия выбора">
+        <li>
+          <span className="hint">Фаза</span>
+          <span>{phaseText(status)}</span>
+        </li>
+        <li>
+          <span className="hint">Варианты до</span>
+          <span>{formatDateTime(choice.optionsUntil)}</span>
+        </li>
+        <li>
+          <span className="hint">Вклады до</span>
+          <span>
+            {formatDateTime(endsAt)}
+            {endsAt > choice.closesAt ? ` (продлены с ${formatDateTime(choice.closesAt)})` : ''}, не позже {formatDateTime(choice.latestEnd)}
+          </span>
+        </li>
+        <li>
+          <span className="hint">Предложил(а)</span>
+          <span>
+            {who(room, choice.authorId)}, {formatDateTime(choice.at)}
+          </span>
+        </li>
+      </ul>
+      {choice.options.length > 0 && (
+        <ul className="clarifications" aria-label="Кто предложил варианты">
+          {choice.options.map((o) => (
+            <li key={o.id}>
+              „{o.title}“ <span className="hint">— предложил(а) {who(room, o.by)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
 
 // «Добавить вариант» в фазе вариантов: название; проверка — checkChoiceOption на часах сервера; окно
 // подтверждения («вариант не удалить»)
@@ -275,7 +410,7 @@ function OptionPanel({
   }
 
   return (
-    <form className="panel form" onSubmit={submit} aria-label="Добавить вариант">
+    <form className="form ticket" onSubmit={submit} aria-label="Добавить вариант">
       <label className="field">
         <span>Ваш вариант</span>
         <input
@@ -295,18 +430,18 @@ function OptionPanel({
           {error}
         </p>
       )}
-      <div className="row">
-        <button className="button" type="submit" disabled={!online}>
-          Добавить вариант
-        </button>
-      </div>
+      {!online && <p className="hint">Добавить вариант можно, когда есть связь с сервером.</p>}
+      <button className="button ticket-go" type="submit" disabled={!online}>
+        Добавить вариант
+      </button>
     </form>
   )
 }
 
-// «Вложить» в фазе вкладов: вариант (уже вкладывал — только свой) и сумма; по ходу ввода — основание
-// (stakeAskText); проверка — checkChoiceStake на часах сервера; окно подтверждения
-function StakePanel({
+// Билет вклада (#171, как у пула) в фазе вкладов: вариант (уже вкладывал — только свой) и сумма с быстрыми
+// +100 / +500 / +1 000; по ходу ввода — основание (stakeAskText); кнопка — «Вложить 500 ₽ в „…“»; проверка —
+// checkChoiceStake на часах сервера; окно подтверждения
+function StakeTicket({
   room,
   choice,
   options,
@@ -356,17 +491,23 @@ function StakePanel({
   }
 
   return (
-    <form className="panel form" onSubmit={submit} aria-label="Ваш вклад">
+    <form className="form ticket" onSubmit={submit} aria-label="Ваш вклад">
       {mine === null ? (
         <fieldset className="field">
           <legend>Ваш вариант</legend>
-          <div className="chips">
-            {options.map((id) => (
-              <label key={id} className="chip">
-                <input type="radio" name="choice-option" value={id} checked={option === id} onChange={() => setOption(id)} />
-                <span>{optionTitle(choice, id)}</span>
-              </label>
-            ))}
+          <div className="ticket-sides">
+            {options.map((id) => {
+              const i = choice.options.findIndex((o) => o.id === id)
+              const title = choice.options[i]?.title ?? id
+              return (
+                <label key={id} className={'ticket-side ' + toneClass(outcomeTone(title, i))}>
+                  <input type="radio" name="choice-option" value={id} checked={option === id} onChange={() => setOption(id)} />
+                  <span>
+                    <span className="ticket-side-title">{title}</span>
+                  </span>
+                </label>
+              )
+            })}
           </div>
           <span className="hint">Вкладывают только в один вариант — выбрать другой потом нельзя.</span>
         </fieldset>
@@ -377,27 +518,31 @@ function StakePanel({
         <span>Вклад, {sign}</span>
         <input className="input" inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="Например: 500" autoComplete="off" />
       </label>
-      <div className="offer-summary" aria-live="polite">
-        <p>
-          {option === null
-            ? 'Выберите вариант и сумму.'
-            : parsed?.ok
-              ? stakeAskText(room, choice, option, parsed.units)
-              : parsed
-                ? parsed.error
-                : 'Введите сумму вклада.'}
-        </p>
-      </div>
+      {code && (
+        <div className="ticket-quick" role="group" aria-label="Прибавить к сумме">
+          {QUICK_SUMS.map((n) => (
+            <button key={n} className="button secondary" type="button" onClick={() => setText(addToAmount(text, n, code))}>
+              +{n.toLocaleString('ru-RU')}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="ticket-win" aria-live="polite">
+        {option !== null && parsed?.ok ? (
+          stakeAskText(room, choice, option, parsed.units)
+        ) : (
+          <span className="hint">{option === null ? 'Выберите вариант и сумму.' : parsed && !parsed.ok ? parsed.error : 'Введите сумму вклада.'}</span>
+        )}
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <div className="row">
-        <button className="button" type="submit" disabled={!online}>
-          Вложить
-        </button>
-      </div>
+      {!online && <p className="hint">Вкладывать можно, когда есть связь с сервером.</p>}
+      <button className="button ticket-go" type="submit" disabled={!online}>
+        {option !== null && parsed?.ok ? `Вложить ${money(parsed.units, room.currency)} в ${optionTitle(choice, option)}` : 'Вложить'}
+      </button>
     </form>
   )
 }

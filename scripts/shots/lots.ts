@@ -1,9 +1,10 @@
-import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
 
-// «Лот» (#120, Р-38). Свой запасной сервер с подставными часами: конец торга — сдвигом часов. Комната
-// «Чердак»: Аня — ведущая, Боря, Вера, Гена, Дима; на устройства Бори, Веры и Гены — ссылкой для другого
-// устройства. Лот 1 «Велосипед» — из формы у Бори: старт 1 000 ₽, шаг подставлен (100 ₽); Вера даёт старт,
-// Гена (через сервер) — 1 500 ₽, Веру перебили. Лот 2 «Палатка» — через сервер, Гена — 2 000 ₽. Лот 3
+// «Лот» (#120, Р-38; устройством пула — #171). Свой запасной сервер с подставными часами: конец торга — сдвигом
+// часов. Комната «Чердак»: Аня — ведущая, Боря, Вера, Гена, Дима; на устройства Бори, Веры и Гены — ссылкой
+// для другого устройства. Лот 1 «Велосипед» — из формы у Бори: старт 1 000 ₽, шаг подставлен (100 ₽); Вера
+// даёт старт из билета, Гена (через сервер) — 1 300 ₽, Вера «Перебить: 1 400 ₽», Гена — 1 500 ₽, Веру
+// перебили; ставки — с фильтром и порядком. Лот 2 «Палатка» — через сервер, Гена — 2 000 ₽. Лот 3
 // «Лыжи» у Веры — без ставок. Конец торга — сдвигом часов: Боря «Передал» лот 1, Гена «Получил» — долг в
 // «Расчёте»; лот 2 Боря «Передал» (через сервер), Гена «Не получил» — суд, Вера голосует; лот 3 — «не
 // продан» в «Истории»
@@ -48,7 +49,16 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     const BIDS = 'section[aria-label="Ставки"]'
     const BID_FORM = 'form[aria-label="Ваша ставка"]'
     const COURT = 'section[aria-label="Суд по лоту"]'
+    const BEST = '.lot-best'
+    const ROWS = `${BIDS} .feed-row`
     const MODAL = '.modal'
+    // Суммы строк вкладки «Ставки» сверху вниз
+    const amounts = (device: Device) => device.eval<string[]>(`[...document.querySelectorAll(${JSON.stringify(ROWS)})].map((r) => r.children[1].innerText.replace(/\\u00a0/g, ' '))`)
+    // Кнопка билета — по месту, не по тексту: «Перебить: …» есть и на карточке ленты слева (от 1280 px)
+    const submitTicket = (device: Device) => device.eval(`document.querySelector('form.ticket .ticket-go').click()`)
+    const expectRows = (what: string, got: string[], want: string[]) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`Лот: ${what} — ${JSON.stringify(got)}, а ждали ${JSON.stringify(want)}`)
+    }
     const visible = (device: Device) =>
       device.eval<string[]>(`[...document.querySelectorAll('button, a.button')].filter((b) => b.offsetParent !== null && !b.disabled).map((b) => b.innerText.trim())`)
     const noScroll = async (device: Device, where: string) => {
@@ -95,27 +105,62 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     const created = await serverLots()
     if (created.length !== 1) throw new Error('Лот на сервере: ' + JSON.stringify(created))
     const bike = created[0].id
+    // Лот устройством пула (#171): старт крупно, строка основания, вкладки; условия — на «Условиях»
+    await boryaPhone.waitIn(BEST, 'старт · ставок нет')
+    await boryaPhone.waitIn('.event-basis', 'Старт 1 000 ₽ · шаг 100 ₽ · ставок нет · следующая — от 1 000 ₽')
+    await boryaPhone.waitIn(BIDS, 'Ставок пока нет.')
+    await boryaPhone.press('Условия')
     await boryaPhone.waitIn(FACTS, 'старт — 1 000 ₽, шаг — 100 ₽')
+    await boryaPhone.waitIn('section[aria-label="Условия"]', 'Синий, 2015 год')
     if (!(await visible(boryaPhone)).includes('Снять лот')) throw new Error('Продавцу без ставок нет «Снять лот»')
     if (await boryaPhone.eval<boolean>(`!!document.querySelector(${JSON.stringify(BID_FORM)})`)) throw new Error('Продавцу есть поле ставки')
+    await noScroll(boryaPhone, 'Лот: «Условия»')
+    await boryaPhone.shot('160b-lot-usloviya')
 
-    // Вера даёт старт: подставлен старт, окно с основанием
+    // Вера даёт старт из билета: подставлен старт, кнопка — «Сделать ставку: 1 000 ₽», окно с основанием
     await veraPhone.goto(lotHref(bike))
     await veraPhone.waitIn(BID_FORM, 'Не меньше старта — 1 000 ₽')
+    await veraPhone.waitIn(BID_FORM, 'Сделать ставку: 1 000 ₽')
     const suggested = await fieldValue(veraPhone, 'Ваша ставка, ₽')
     if (suggested !== '1000') throw new Error(`Ставка не подставлена: «${suggested}»`)
-    await veraPhone.press('Сделать ставку')
+    await ticketInView(veraPhone, 'Лот: билет ставки')
+    await submitTicket(veraPhone)
     await veraPhone.waitIn(MODAL, 'Вы ставите 1 000 ₽ за „Велосипед «Кама»“ — продавец Боря.')
-    await confirmTwice(veraPhone, 'Лучшая ставка — Вера (вы)')
-    await veraPhone.waitIn(BIDS, 'Лучшая ставка — Вера (вы): 1 000 ₽')
+    await confirmTwice(veraPhone, 'лучшая · Вера (вы)')
+    await veraPhone.waitIn(BEST, '1 000 ₽')
 
-    // Гена — 1 500 ₽ через сервер: Веру перебили, поле — лучшая + шаг
+    // Гена — 1 300 ₽ через сервер; Вера перебивает из билета: «Перебить: 1 400 ₽» (лучшая + шаг)
+    await api(server, `${rooms}/lots/${bike}/bid`, gena.key, { amount: 130000 })
+    await veraPhone.waitIn(BID_FORM, 'Перебить: 1 400 ₽')
+    await veraPhone.waitIn('.event-main', 'Вас перебили: лучшая ставка — Гена, 1 300 ₽')
+    await submitTicket(veraPhone)
+    await veraPhone.waitIn(MODAL, 'Вы ставите 1 400 ₽ за „Велосипед «Кама»“ — продавец Боря, лучшая сейчас — 1 300 ₽.')
+    await confirmTwice(veraPhone, 'лучшая · Вера (вы)')
+    await veraPhone.waitIn(BEST, '1 400 ₽')
+    await veraPhone.waitIn(BID_FORM, 'Поднять ставку: 1 500 ₽')
+
+    // Гена — 1 500 ₽ через сервер: Веру перебили, в билете — лучшая + шаг
     await api(server, `${rooms}/lots/${bike}/bid`, gena.key, { amount: 150000 })
-    await veraPhone.waitIn(BIDS, 'Вас перебили: лучшая ставка — Гена, 1 500 ₽')
+    await veraPhone.waitIn('.event-main', 'Вас перебили: лучшая ставка — Гена, 1 500 ₽')
     await veraPhone.waitIn(BID_FORM, 'Не меньше 1 600 ₽: лучшая 1 500 ₽ + шаг 100 ₽')
-    await veraPhone.waitCount('.bid-list .bid', 2)
+    await veraPhone.waitIn(BID_FORM, 'Перебить: 1 600 ₽')
+    await veraPhone.waitIn(BEST, 'лучшая · Гена')
+    await veraPhone.waitCount(ROWS, 4)
     await noScroll(veraPhone, 'Торг лота')
     await veraPhone.shot('161-lot-torg')
+
+    // Ставки — фильтром и порядком пула: новые сверху; «Мои» — только Верины; «Больше» — крупные сверху
+    expectRows('ставки лота, новые сверху', await amounts(veraPhone), ['1 500 ₽', '1 400 ₽', '1 300 ₽', '1 000 ₽'])
+    await veraPhone.press('Мои 2')
+    expectRows('мои ставки лота', await amounts(veraPhone), ['1 400 ₽', '1 000 ₽'])
+    await veraPhone.press('Все 4')
+    await veraPhone.press('Старые')
+    expectRows('ставки лота, старые сверху', await amounts(veraPhone), ['1 000 ₽', '1 300 ₽', '1 400 ₽', '1 500 ₽'])
+    await veraPhone.press('Больше')
+    expectRows('ставки лота, больше сверху', await amounts(veraPhone), ['1 500 ₽', '1 400 ₽', '1 300 ₽', '1 000 ₽'])
+    await veraPhone.press('Мои 2')
+    await noScroll(veraPhone, 'Ставки лота с фильтром')
+    await veraPhone.shot('161a-lot-stavki-filtr')
 
     // Лоты 2 и 3 — через сервер; конец — через 11 минут
     const closesAt = Date.now() + shift + 11 * MINUTE
@@ -137,6 +182,11 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     // Боря — продавец лота 1 после торга: «Передал» / «Не смогу передать»
     await boryaPhone.goto(lotHref(bike))
     await boryaPhone.waitIn('.event-main', 'торг закончен — ждёт передачи: Гена, 1 500 ₽')
+    await boryaPhone.waitIn(BEST, 'выиграла · Гена')
+    // Исход: победитель, подсказка стороне и отметки (#171). Экран у Бори открыт с «Условий» — выбор вкладки
+    // держится, пока экран открыт; открытому заново после торга сразу — «Исход» (ниже, у Гены)
+    await boryaPhone.press('Исход')
+    await boryaPhone.waitIn('section[aria-label="Исход лота"]', 'Победитель — Гена, 1 500 ₽')
     await boryaPhone.waitText('Торг закончен: передайте лот победителю — Гена — и отметьте «Передал».')
     const sellerActs = await visible(boryaPhone)
     if (!sellerActs.includes('Передал') || !sellerActs.includes('Не смогу передать')) throw new Error('Продавцу после торга нет отметок: ' + sellerActs.join(', '))

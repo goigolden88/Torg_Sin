@@ -1,6 +1,7 @@
 // Экран события-пула (Р-50, #170): вкладка «Ставки» — фильтр «Все · по исходу · Мои» и порядок «новые /
 // старые / больше / меньше»; цвет исхода (крупная вероятность, график, чипы, билет): «Да» и «Нет» — своими
 // цветами, свои исходы — --series-N по месту в событии; быстрые суммы билета «+100 / +500 / +1 000».
+// Фильтр, порядок и чипы — общие со ставками лота и вкладами выбора (#171: filterRows, sortBets, filterChips).
 // Чистые функции без DOM — с тестами (betParts.test.ts); деньги и вероятности считает pool.ts
 import { currency, formatAmount, parseAmount, type CurrencyCode } from '../rules/currency'
 import { formatOdds, poolOdds } from '../rules/pool'
@@ -41,18 +42,31 @@ export function sameFilter(a: BetFilter, b: BetFilter): boolean {
   return typeof a === 'string' || typeof b === 'string' ? a === b : a.outcome === b.outcome
 }
 
+// Тот же фильтр — у ставок пула, ставок лота и вкладов выбора (#171): кто сделал и на что (у лота — не на
+// что: фильтр по исходу его строк не находит)
+export type RowOf<T> = { by: (row: T) => string; outcome: (row: T) => string | null }
+
+const BET_OF: RowOf<Bet> = { by: (b) => b.memberId, outcome: (b) => b.outcome }
+
+export function filterRows<T>(rows: readonly T[], filter: BetFilter, me: string, of: RowOf<T>): T[] {
+  if (filter === 'all') return [...rows]
+  if (filter === 'mine') return rows.filter((r) => of.by(r) === me)
+  return rows.filter((r) => of.outcome(r) === filter.outcome)
+}
+
 export function filterBets(bets: readonly Bet[], filter: BetFilter, me: string): Bet[] {
-  if (filter === 'all') return [...bets]
-  if (filter === 'mine') return bets.filter((b) => b.memberId === me)
-  return bets.filter((b) => b.outcome === filter.outcome)
+  return filterRows(bets, filter, me, BET_OF)
 }
 
 // Ставки приходят в порядке приёма сервером: место в списке — второй ключ времени (ставки в одну
-// миллисекунду), у равных сумм — новее выше
-export function sortBets(bets: readonly Bet[], sort: BetSort): Bet[] {
+// миллисекунду), у равных сумм — новее выше. То же — у ставок лота и вкладов выбора (#171)
+type Timed = { at: number; amount: number }
+
+export function sortBets<T extends Timed>(bets: readonly T[], sort: BetSort): T[] {
   const rows = bets.map((b, i) => ({ b, i }))
-  const newer = (x: { b: Bet; i: number }, y: { b: Bet; i: number }) => y.b.at - x.b.at || y.i - x.i
-  const order: Record<BetSort, (x: { b: Bet; i: number }, y: { b: Bet; i: number }) => number> = {
+  type Row = { b: T; i: number }
+  const newer = (x: Row, y: Row) => y.b.at - x.b.at || y.i - x.i
+  const order: Record<BetSort, (x: Row, y: Row) => number> = {
     new: newer,
     old: (x, y) => -newer(x, y),
     big: (x, y) => y.b.amount - x.b.amount || newer(x, y),
@@ -69,17 +83,22 @@ export function betRows(event: EventView, me: string, filter: BetFilter, sort: B
 // Чипы фильтра с числом ставок: «Все 4 · Да 2 · Нет 2 · Мои 1»; у исхода — его цвет
 export type FilterChip = { filter: BetFilter; label: string; count: number; tone: Tone | null }
 
-export function betFilterChips(event: EventView, me: string): FilterChip[] {
+// Чипы для любого списка (#171): «Все», по чипу на исход (у лота исходов нет — ни одного), «Мои»
+export function filterChips<T>(rows: readonly T[], outcomes: readonly { id: string; title: string }[], me: string, of: RowOf<T>): FilterChip[] {
   return [
-    { filter: 'all', label: 'Все', count: event.bets.length, tone: null },
-    ...event.outcomes.map((o, i) => ({
+    { filter: 'all', label: 'Все', count: rows.length, tone: null },
+    ...outcomes.map((o, i) => ({
       filter: { outcome: o.id },
       label: o.title,
-      count: event.bets.filter((b) => b.outcome === o.id).length,
+      count: rows.filter((r) => of.outcome(r) === o.id).length,
       tone: outcomeTone(o.title, i),
     })),
-    { filter: 'mine', label: 'Мои', count: event.bets.filter((b) => b.memberId === me).length, tone: null },
+    { filter: 'mine', label: 'Мои', count: rows.filter((r) => of.by(r) === me).length, tone: null },
   ]
+}
+
+export function betFilterChips(event: EventView, me: string): FilterChip[] {
+  return filterChips(event.bets, event.outcomes, me, BET_OF)
 }
 
 // Строка основания под вероятностью: «Банк 750 ₽ · на „Да“ 300 ₽ — коэф 2,5 · на „Нет“ 450 ₽ — коэф 1,67»;

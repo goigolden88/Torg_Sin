@@ -1,10 +1,11 @@
-import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, pickSide, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
 
-// «Выбор» (#123, Р-39). Свой запасной сервер с подставными часами: фазы — сдвигом часов. Комната «Дача»:
-// Аня — ведущая, Боря, Вера, Гена (выдуманные); на устройства Ани, Веры и Гены — ссылкой для другого
-// устройства. Выбор 1 «Куда едем на майские?» — из формы у Ани: варианты Ладога и Карелия, получатель —
-// ведущая (по умолчанию); Вера в фазе вариантов добавляет Выборг. Фаза вкладов — сдвигом часов: Вера 500 ₽
-// в Ладогу (из формы), Гена 300 ₽ в Ладогу и Боря 400 ₽ в Карелию — через сервер. Конец — победила Ладога:
+// «Выбор» (#123, Р-39; устройством пула — #171). Свой запасной сервер с подставными часами: фазы — сдвигом
+// часов. Комната «Дача»: Аня — ведущая, Боря, Вера, Гена (выдуманные); на устройства Ани, Веры и Гены —
+// ссылкой для другого устройства. Выбор 1 «Куда едем на майские?» — из формы у Ани: варианты Ладога и
+// Карелия, получатель — ведущая (по умолчанию); Вера в фазе вариантов добавляет Выборг. Фаза вкладов —
+// сдвигом часов: Боря 400 ₽ в Карелию (через сервер) — лидер Карелия; Вера 500 ₽ в Ладогу (из билета) —
+// лидер сменился; Гена 300 ₽ в Ладогу (через сервер); вклады — с фильтром и порядком. Конец — победила Ладога:
 // Вера и Гена должны Ане, Боря не платит. Выбор 2 «Что заказываем?» — через сервер у Бори: Вера и Гена
 // вкладывают поровну — ничья, продления, жребий сервера. «Расчёт» — долги по выбору, «История» — итоги
 export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
@@ -42,8 +43,15 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     const roomHref = `${SITE}#/room/${room.roomId}`
     const choiceHref = (id: string) => `${SITE}#/room/${room.roomId}/choice/${id}`
     const LIST = FEED
-    const OPTIONS = 'section[aria-label="Варианты"]'
+    const OPTIONS = '.choice-bars'
+    const ROWS = 'section[aria-label="Вклады"] .feed-row'
+    const OUTCOME = 'section[aria-label="Исход выбора"]'
     const RESULT = 'section[aria-label="Итог выбора"]'
+    // Строки вкладки «Вклады» сверху вниз: сумма и вариант
+    const amounts = (device: Device) => device.eval<string[]>(`[...document.querySelectorAll(${JSON.stringify(ROWS)})].map((r) => r.children[1].innerText.replace(/\\u00a0/g, ' '))`)
+    const expectRows = (what: string, got: string[], want: string[]) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`Выбор: ${what} — ${JSON.stringify(got)}, а ждали ${JSON.stringify(want)}`)
+    }
     const HOW = '.offer-summary[aria-label="Как это работает"]'
     const STAKE_FORM = 'form[aria-label="Ваш вклад"]'
     const OPTION_FORM = 'form[aria-label="Добавить вариант"]'
@@ -104,7 +112,9 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await veraPhone.waitIn(MODAL, 'Добавить вариант?')
     await veraPhone.waitIn(MODAL, 'Вариант не удалить')
     await confirmTwice(veraPhone, 'предложил(а) Вера (вы)')
-    await veraPhone.waitIn(OPTIONS, '„Выборг“')
+    await veraPhone.waitIn(OPTIONS, 'Выборг')
+    await veraPhone.waitIn('.event-basis', 'тогда появятся суммы')
+    await ticketInView(veraPhone, 'Выбор: «Добавить вариант»')
     await noScroll(veraPhone, 'Выбор: фаза вариантов')
     await veraPhone.shot('171-vybor-varianty')
 
@@ -116,30 +126,55 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await noScroll(veraPhone, 'Комната с выбором')
     await veraPhone.shot('172-komnata-vybor')
 
-    // Фаза вкладов — сдвигом часов: Вера вкладывает из формы с основанием
+    // Фаза вкладов — сдвигом часов: Боря (через сервер) — 400 ₽ в Карелию, она — лидер
     shift += 17 * MINUTE
+    await api(server, `${rooms}/choices/${trip}/stake`, borya.key, { option: '2', amount: 40000 })
     await veraPhone.goto(choiceHref(trip))
+    await veraPhone.waitIn('.event-basis', 'Всего вложено 400 ₽ · лидер „Карелия“ — 400 ₽')
     await veraPhone.waitIn(STAKE_FORM, 'Вкладывают только в один вариант')
     if (await has(veraPhone, OPTION_FORM)) throw new Error('В фазе вкладов есть «Добавить вариант»')
-    await veraPhone.press('„Ладога“')
-    await veraPhone.fill('Вклад, ₽', '500')
+    // Билет вклада (#171): вариант и сумма — «+500», основание до нажатия
+    await pickSide(veraPhone, 'Ладога')
+    await veraPhone.press('+500')
+    const typed = await veraPhone.value(`${STAKE_FORM} input.input`)
+    if (typed !== '500') throw new Error(`Вклад после «+500»: «${typed}»`)
     await veraPhone.waitIn(STAKE_FORM, 'Вы вкладываете 500 ₽ в „Ладога“ — если он победит, заплатите получателю — Аня — 500 ₽')
-    await veraPhone.press('Вложить')
+    await veraPhone.waitIn(STAKE_FORM, 'Вложить 500 ₽ в „Ладога“')
+    await ticketInView(veraPhone, 'Выбор: билет вклада')
+    await noScroll(veraPhone, 'Выбор: билет вклада')
+    await veraPhone.shot('172a-vybor-bilet')
+    await veraPhone.eval(`document.querySelector('form.ticket .ticket-go').click()`)
     await veraPhone.waitIn(MODAL, 'Вложить?')
     await veraPhone.waitIn(MODAL, 'Вклад не отзывается')
     await confirmTwice(veraPhone, 'Докладывать — только в свой вариант')
     await veraPhone.waitIn(STAKE_FORM, 'Введите сумму вклада.') // свой вариант уже выбран — нужна только сумма
+    // Лидер сменился: Ладога 500 ₽ против Карелии 400 ₽
+    await veraPhone.waitIn('.event-basis', 'Всего вложено 900 ₽ · лидер „Ладога“ — 500 ₽')
     await api(server, `${rooms}/choices/${trip}/stake`, gena.key, { option: '1', amount: 30000 })
-    await api(server, `${rooms}/choices/${trip}/stake`, borya.key, { option: '2', amount: 40000 })
-    await veraPhone.waitIn(OPTIONS, 'вклады: Вера (вы) — 500 ₽, Гена — 300 ₽')
-    await veraPhone.waitIn(OPTIONS, 'вклады: Боря — 400 ₽')
+    await veraPhone.waitIn('.event-basis', 'Всего вложено 1 200 ₽ · лидер „Ладога“ — 800 ₽')
+    await veraPhone.waitIn(OPTIONS, '800 ₽ · 67 %')
+    await veraPhone.waitIn(OPTIONS, '400 ₽ · 33 %')
+    await veraPhone.waitIn(OPTIONS, 'лидер')
     await veraPhone.waitIn('.event-main', 'вклады до')
+    // Вклады — фильтром и порядком пула: новые сверху; «Ладога» — только в неё; «Больше» — крупные сверху
+    await veraPhone.waitCount(ROWS, 3)
+    expectRows('вклады, новые сверху', await amounts(veraPhone), ['300 ₽ в „Ладога“', '500 ₽ в „Ладога“', '400 ₽ в „Карелия“'])
+    await veraPhone.press('Ладога 2')
+    expectRows('вклады в Ладогу', await amounts(veraPhone), ['300 ₽ в „Ладога“', '500 ₽ в „Ладога“'])
+    await veraPhone.press('Больше')
+    expectRows('вклады в Ладогу, больше сверху', await amounts(veraPhone), ['500 ₽ в „Ладога“', '300 ₽ в „Ладога“'])
     await noScroll(veraPhone, 'Выбор: фаза вкладов')
     await veraPhone.shot('173-vybor-vklady')
+    await veraPhone.press('Мои 1')
+    expectRows('мои вклады', await amounts(veraPhone), ['500 ₽ в „Ладога“'])
 
     // Итог: победила Ладога, долги получателю — у Ани
     shift += 45 * MINUTE
     await anyaPhone.goto(choiceHref(trip))
+    // После вкладов — сразу «Исход» (#171): получатель, итог, долги
+    await anyaPhone.waitIn(OUTCOME, 'Получатель — Аня (вы)')
+    await anyaPhone.waitIn(OPTIONS, 'победил')
+    await anyaPhone.waitIn('.event-basis', 'Всего вложено 1 200 ₽ · победил „Ладога“ — 800 ₽')
     await anyaPhone.waitIn(RESULT, 'Победил „Ладога“ — 800 ₽')
     await anyaPhone.waitIn(RESULT, 'Вера → Аня (вы): 500 ₽')
     await anyaPhone.waitIn(RESULT, 'Гена → Аня (вы): 300 ₽')
@@ -149,6 +184,11 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     if (acts.includes('Вложить') || acts.includes('Добавить вариант')) throw new Error('После итога есть действия: ' + acts.join(', '))
     await noScroll(anyaPhone, 'Выбор: итог')
     await anyaPhone.shot('174-vybor-itog')
+    // Полосы — во всю ширину спора (на компьютере рядом с лентой колонка не сжимается по содержимому)
+    const widths = await anyaPhone.eval<{ bars: number; card: number }>(
+      `({ bars: document.querySelector('.choice-bars').getBoundingClientRect().width, card: document.querySelector('.event-side').getBoundingClientRect().width })`,
+    )
+    if (Math.abs(widths.bars - widths.card) > 1) throw new Error(`Выбор на ${size.width} px: полосы не во всю ширину спора ${JSON.stringify(widths)}`)
 
     // Выбор 2 — ничья: поровну, продления до +30 минут, жребий сервера
     const now = () => Date.now() + shift
