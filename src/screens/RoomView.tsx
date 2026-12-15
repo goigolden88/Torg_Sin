@@ -120,6 +120,8 @@ export function RoomView({
       <p className="hint">
         Валюта: {currencyLabel(room.currency)} · создана {formatDate(room.createdAt)}
       </p>
+      {/* Кто в комнате — строкой в шапке (в макете — значки); управление — во вкладке «Участники» */}
+      <p className="hint room-people">{room.members.map((m) => m.name + (m.id === room.hostId ? ' (ведущий)' : '')).join(' · ')}</p>
       {room.closedAt !== undefined && (
         <p className="status closed" role="status">
           {closedNote(room.closedAt)}
@@ -227,9 +229,11 @@ function NewDispute({ room }: { room: SavedRoom }) {
   ]
   return (
     <>
-      <button className="button new-dispute" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
-        + Спор
-      </button>
+      <div className="new-dispute-dock">
+        <button className="button new-dispute" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
+          + Спор
+        </button>
+      </div>
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>
           <div className="modal new-dispute-modal" role="dialog" aria-modal="true" aria-label="Новый спор" onClick={(e) => e.stopPropagation()}>

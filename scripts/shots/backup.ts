@@ -1,4 +1,5 @@
 import { api, Device, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
+import { toMembers } from './members.ts'
 
 // «Скачать копию комнаты» (#100). Свой запасной сервер: комната с событием и ставкой, у ведущего
 // внизу — кнопка и строка про копию; нажал — файл «ТоргСин — <название> — ДД.ММ.ГГГГ.json» (знаки,
@@ -37,6 +38,7 @@ export async function backup(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.press('Открыть комнату здесь')
     await host.waitText('Участники')
     await host.waitText('Шашлык будет готов к шести')
+    await toMembers(host) // копия — во вкладке «Участники» (#169)
     await host.waitText('Скачать копию комнаты')
     await host.waitText(NOTE)
     await host.shot('124-kopiya-knopka')
@@ -76,7 +78,7 @@ export async function backup(cdp: Cdp, size: Size, startServer: ServerModule['st
     closed = true
     await host.press('Скачать копию комнаты')
     await host.waitText('Сервер не отдал копию — попробуйте позже')
-    await host.waitText('Шашлык будет готов к шести')
+    await host.waitText('Костя')
     await host.shot('126-kopiya-net-servera')
   } finally {
     if (!closed) await server.close()

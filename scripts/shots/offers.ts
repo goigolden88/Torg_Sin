@@ -66,6 +66,7 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.shot('43-pari-net')
 
     // Адресное пари: Аня → Боря, «сбудется», 3 к 1, 300 ₽; ведущая — сторона, гарант — Вера
+    await host.press('+ Спор')
     await host.press('Предложить пари')
     await host.waitText('Ваша сторона')
     await host.fill('Условие', 'Боря подтянется 20 раз до конца месяца')

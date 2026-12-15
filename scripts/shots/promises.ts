@@ -83,6 +83,7 @@ export async function promises(cdp: Cdp, size: Size, startServer: ServerModule['
 
     // Форма: «На кону — Сумма» (как было) → «Обещание»: кэфа, суммы и «Как примут» нет
     await host.goto(roomHref)
+    await host.press('+ Спор')
     await host.press('Предложить пари')
     await host.waitText('На кону')
     await host.waitText('Ваша сумма, ₽')

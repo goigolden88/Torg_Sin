@@ -62,6 +62,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // Торг 1: Боря заводит торг из формы — режим, старт, шаг подставлен, «торг закончится не позже …»
     await boryaPhone.goto(roomHref)
+    await boryaPhone.press('+ Спор')
     await boryaPhone.press('Предложить пари')
     await boryaPhone.waitText('Как примут')
     await boryaPhone.fill('Условие', 'Наша лодка первой обогнёт буёк')

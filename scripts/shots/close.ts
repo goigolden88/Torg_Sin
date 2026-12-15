@@ -1,5 +1,5 @@
 import { api, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
-import { absent, memberRow, openAs } from './members.ts'
+import { absent, memberRow, openAs, toMembers } from './members.ts'
 
 // Закрыть комнату и открыть снова (Р-43; #147). Свой запасной сервер: ведущая Лена, Костя и Вера; у Кости
 // идёт событие. Снимки: у ведущей — «Закрыть комнату» и подтверждение; отказ сервера — что открыто; событие
@@ -8,7 +8,7 @@ import { absent, memberRow, openAs } from './members.ts'
 const HOUR = 60 * 60 * 1000
 const CONDITION = 'Шашлык будет готов к шести'
 const CLOSED = 'Комната закрыта '
-const NEW_BUTTONS = ['Новое событие', 'Предложить пари', 'Выставить лот', 'Начать выбор', 'Пригласить']
+const NEW_BUTTONS = ['+ Спор', 'Пригласить']
 
 export async function close(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Закрыть комнату, ${size.width} px`)
@@ -41,8 +41,9 @@ export async function close(cdp: Cdp, size: Size, startServer: ServerModule['sta
     const v = await openAs(cdp, size, server, room.roomId, room.key, vera.memberId, 'Вера')
     await v.waitText(CONDITION)
 
-    // У ведущей — «Закрыть комнату» и подсказка, когда можно; подтверждение
+    // У ведущей — «Закрыть комнату» и подсказка, когда можно (вкладка «Участники», #169); подтверждение
     await lena.waitText(CONDITION)
+    await toMembers(lena)
     await lena.waitText('Закрыть можно, когда всё доиграно')
     await lena.press('Закрыть комнату')
     await lena.waitText('Закрыть комнату? Новых событий')
@@ -66,6 +67,7 @@ export async function close(cdp: Cdp, size: Size, startServer: ServerModule['sta
 
     // У участника (при опросе) — подпись, кнопок нового и «Выйти» нет, «Открыть снова» тоже
     await v.waitText(CLOSED)
+    await toMembers(v)
     for (const text of [...NEW_BUTTONS, 'Выйти из комнаты', 'Открыть снова', 'Закрыть комнату']) await absent(v, text)
     if ((await memberRow(v, 'Лена')).includes('Взять ведение')) throw new Error('в закрытой комнате — «Взять ведение»')
     await v.shot('203-zakryta-u-uchastnika')
@@ -84,7 +86,7 @@ export async function close(cdp: Cdp, size: Size, startServer: ServerModule['sta
     await lena.press('Открыть снова')
     await lena.waitText('Открыть комнату снова?')
     await lena.press('Да, открыть')
-    await lena.waitText('Новое событие')
+    await lena.waitText('Пригласить')
     await lena.waitText('Закрыть комнату')
     await absent(lena, CLOSED)
     await lena.shot('206-otkryta-snova')

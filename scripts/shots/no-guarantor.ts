@@ -59,6 +59,7 @@ export async function noGuarantor(cdp: Cdp, size: Size, startServer: ServerModul
 
     // Пари 1: Боря предлагает Вере «без гаранта» из формы — с пояснением и подтверждением
     await boryaPhone.goto(roomHref)
+    await boryaPhone.press('+ Спор')
     await boryaPhone.press('Предложить пари')
     await boryaPhone.waitText('Ваша сторона')
     await boryaPhone.fill('Условие', 'Пройдём порог без переворота')

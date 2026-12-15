@@ -16,7 +16,7 @@ export function RoomFeed({ room, clock, current, compact = false }: { room: Save
   const shown = filterFeed(cards, filter)
 
   return (
-    <section className={'feed' + (compact ? ' compact' : '')} aria-label="Споры">
+    <section className={'dispute-feed' + (compact ? ' compact' : '')} aria-label="Споры">
       <div className="feed-chips" role="group" aria-label="Фильтр споров">
         {FEED_FILTERS.map((f) => (
           <button
@@ -46,11 +46,12 @@ export function RoomFeed({ room, clock, current, compact = false }: { room: Save
 }
 
 function Card({ card, current }: { card: FeedCard; current: boolean }) {
-  const cls = 'feed-card' + (card.waiting !== null ? ' waiting' : '') + (card.final ? ' final' : '') + (current ? ' current' : '')
+  const cls = 'feed-card' + (card.waiting !== null ? ' is-waiting' : '') + (card.final ? ' is-final' : '') + (current ? ' is-current' : '')
   return (
     <article className={cls} aria-label={card.title}>
+      {/* Условие — первым в разметке (так его читает чтец экрана и находит поиск по тексту), шаг над ним
+          ставит CSS (order) */}
       <a className="feed-open" href={card.href} aria-current={current ? 'page' : undefined}>
-        <span className="feed-step">{card.step}</span>
         <span className="feed-main">
           <span className="feed-title">{card.title}</span>
           {card.big && (
@@ -60,14 +61,15 @@ function Card({ card, current }: { card: FeedCard; current: boolean }) {
             </span>
           )}
         </span>
-        {card.waiting && <span className="feed-waiting">Ждёт вас: {card.waiting}</span>}
+        <span className="feed-step">{card.step}</span>
+        {card.waiting &&<span className="feed-waiting">Ждёт вас: {card.waiting}</span>}
         {card.basis && <span className="hint">{card.basis}</span>}
         {card.mine && <span className="feed-mine">{card.mine}</span>}
       </a>
       {card.actions.length > 0 && (
         <div className="feed-actions">
           {card.actions.map((a) => (
-            <a key={a.label + a.href} className={'button feed-action ' + a.tone} href={a.href}>
+            <a key={a.label + a.href} className={'button feed-action' + (a.tone === 'main' ? '' : ' ' + a.tone)} href={a.href}>
               {a.label}
             </a>
           ))}

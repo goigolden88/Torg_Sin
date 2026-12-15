@@ -72,6 +72,7 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await anyaPhone.waitIn(LIST, 'Выборов пока нет')
 
     // Выбор 1 — из формы: вопрос, два варианта, получатель — ведущая, сроки; «как это работает»
+    await anyaPhone.press('+ Спор')
     await anyaPhone.press('Начать выбор')
     await anyaPhone.waitText('Новый выбор')
     await anyaPhone.fill('Вопрос', 'Куда едем на майские?')
