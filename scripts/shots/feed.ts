@@ -128,11 +128,12 @@ export async function feed(cdp: Cdp, size: Size, startServer: ServerModule['star
     await anya.shot('F3-pari')
     await anya.press('Все')
 
-    // «+ Спор» — «Новый спор»: выбор вида
+    // «+ Спор» — «Новый спор»: вид — переключателем вверху формы (#172); «Закрыть» — снова в комнату
     await anya.press('+ Спор')
-    await anya.waitIn('.new-dispute-modal', 'Начать выбор')
+    await anya.waitIn('.dispute-kinds', 'Выбор')
     await anya.shot('F4-novyy-spor')
-    await anya.press('Отмена')
+    await anya.press('Закрыть')
+    await anya.waitText('Участники')
 
     // Вкладка «Участники»: управление комнатой
     await anya.press('Участники')

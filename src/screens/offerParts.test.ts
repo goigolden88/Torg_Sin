@@ -179,6 +179,8 @@ describe('стороны пари крупно', () => {
     const v = offerSidesOf(room('A'), auction({ bids: [bid('b1', 'V', 400000)] }), T0, false)
     expect([v.rows[1].label, plain(v.rows[1].sum)]).toEqual(['Вера — лучшее встречное, за „не сбудется“', '4 000 ₽'])
     expect(offerSidesOf(room('A'), auction(), T0, false).rows[1].label).toBe('торг — старт, за „не сбудется“')
+    // Конец торга между опросами: лучшее принято само
+    expect(offerSidesOf(room('A'), auction({ bids: [bid('b1', 'V', 400000)] }), END, false).rows[1].label).toMatch(/^Вера — за „не сбудется“, торг закончен /)
   })
 
   it('на обещание — без сумм и «выиграете»', () => {

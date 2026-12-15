@@ -124,6 +124,7 @@ export async function pace(cdp: Cdp, size: Size, startServer: ServerModule['star
     await noScroll(borya, '«Новое событие» со сроками комнаты')
     await borya.shot('130-novoe-sobytie-sroki')
     await borya.goto(`${SITE}#/room/${roomId}/offer/new`)
+    await borya.press('Ещё условия') // сроки и гарант пари — под «Ещё условия» (#172)
     await borya.waitText('Сроки этой комнаты: возражение — 2 ч')
     await borya.waitText('кто-то промолчит 12 часов')
 

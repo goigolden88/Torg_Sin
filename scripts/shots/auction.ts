@@ -63,7 +63,8 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     // Торг 1: Боря заводит торг из формы — режим, старт, шаг подставлен, «торг закончится не позже …»
     await boryaPhone.goto(roomHref)
     await boryaPhone.press('+ Спор')
-    await boryaPhone.press('Предложить пари')
+    await boryaPhone.press('Пари')
+    await boryaPhone.press('Ещё условия') // «Как примут» — под «Ещё условия» (#172)
     await boryaPhone.waitText('Как примут')
     await boryaPhone.fill('Условие', 'Наша лодка первой обогнёт буёк')
     await boryaPhone.fill('Как проверяем', 'Фото с финиша у буйка')
@@ -151,7 +152,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     await boryaPhone.waitIn(MODAL, 'Вера ставит 10 000 ₽ против ваших 300 ₽ — кэф 1 к 33, банк 10 300 ₽.')
     await boryaPhone.shot('148a-prinyat-seychas')
     await confirmTwice(boryaPhone, 'Торг закончен (автор принял сейчас) — соперник Вера')
-    await boryaPhone.waitIn(FACTS, 'Вера — за „не сбудется“, торг закончен')
+    await boryaPhone.waitIn('.offer-sides', 'Вера — за „не сбудется“, торг закончен')
     await boryaPhone.waitText('принято — ждём исхода к')
     await noScroll(boryaPhone, 'Торг закончен')
     await boryaPhone.shot('149-torg-zakonchen')

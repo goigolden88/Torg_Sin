@@ -366,8 +366,11 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
           />
         )}
       </div>
-      {/* Входящее пари (#172): ответ снизу — на телефоне прижат к низу экрана; открыто встречное — его
-          форма выше, низ не нужен */}
+      <div className="event-side">
+        <OfferList room={room} clock={clock} current={offer.id} />
+      </div>
+      {/* Входящее пари (#172): ответ снизу — последним в карточке, на телефоне прижат к низу экрана; открыто
+          встречное — его форма выше, низ не нужен */}
       {(mayAccept || mayCounter) && !counter && (
         <section className="ticket offer-ticket" aria-label="Ответ на пари">
           <div className="offer-ticket-pair">
@@ -388,9 +391,6 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
           {!online && <p className="hint">Ответить — когда есть связь с сервером.</p>}
         </section>
       )}
-      <div className="event-side">
-        <OfferList room={room} clock={clock} current={offer.id} />
-      </div>
 
       {ask && (
         <ConfirmAct

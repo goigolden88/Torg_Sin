@@ -523,7 +523,7 @@ export function offerSidesOf(room: SavedRoom, o: OfferView, now: number, taker: 
   const other = sideLabel(o.side === 'yes' ? 'no' : 'yes')
   const best = state.auction ? bestBid(state.auction) : null
   const takerLabel = state.accepted
-    ? `${who(room, state.accepted.by)} — за „${other}“, принято ${formatDateTime(state.accepted.at)}`
+    ? `${who(room, state.accepted.by)} — за „${other}“, ${o.auction ? 'торг закончен' : 'принято'} ${formatDateTime(state.accepted.at)}`
     : o.auction
       ? best
         ? `${who(room, best.by)} — лучшее встречное, за „${other}“`

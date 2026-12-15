@@ -84,8 +84,8 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
 
     // Лот 1 — из формы: шаг подставлен, «торг закончится не позже …»
     await boryaPhone.press('+ Спор')
-    await boryaPhone.press('Выставить лот')
-    await boryaPhone.waitText('Новый лот')
+    await boryaPhone.press('Лот') // «Новый спор» — вид переключателем (#172)
+    await boryaPhone.waitText('Название')
     await boryaPhone.fill('Название', 'Велосипед «Кама»')
     await boryaPhone.fill('Описание', 'Синий, 2015 год, звонок в подарок. Забрать на даче')
     await boryaPhone.fill('Старт, ₽', '1000')

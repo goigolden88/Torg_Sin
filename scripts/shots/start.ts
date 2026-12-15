@@ -176,10 +176,10 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
   await host.waitText('Споров пока нет')
   await host.shot('12e-sobytiy-net')
 
-  // «+ Спор» → «Новый спор» → вид (#169)
+  // «+ Спор» → «Новый спор» → вид «Пул» (#169, #172)
   await host.press('+ Спор')
   await host.waitText('Новый спор')
-  await host.press('Новое событие')
+  await host.press('Пул')
   await host.waitText('Приём ставок до')
   await host.fill('Условие', 'В субботу на даче будет дождь')
   await host.fill('Как проверяем', 'Кто на даче — в полдень присылает фото неба в общий чат')
