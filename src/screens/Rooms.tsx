@@ -7,39 +7,46 @@
 // Список или открытое — на любой ширине одно из двух (класс .open у .rooms): комнаты на компьютере —
 // в меню слева (#167, Р-50), рядом с открытым списка нет. Под списком — «Вставить ссылку» (PasteLink):
 // у приложения с экрана «Домой» адресной строки нет; она же — своим экраном #/paste из меню
+import type { ReactNode } from 'react'
 import { currencyLabel } from '../rules/currency'
 import type { DeviceLink, InviteLink } from '../rules/link'
 import { savedEvents, savedLots, savedOffers, savedSettlement, type SavedRoom } from '../store/db'
 import { BackLink } from './BackLink'
+import { choiceHref } from './choiceParts'
 import { ChoiceScreen } from './ChoiceScreen'
 import { ClaimDevice } from './ClaimDevice'
 import { roomAwaitsMyVote } from './courtParts'
 import { CreateRoom } from './CreateRoom'
+import { eventHref } from './eventParts'
 import { EventScreen } from './EventScreen'
 import { HistoryScreen } from './HistoryScreen'
 import { JoinRoom } from './JoinRoom'
+import { lotHref } from './lotParts'
 import { LotScreen } from './LotScreen'
 import { closedLast, roomClosed } from './memberParts'
 import { NewChoice } from './NewChoice'
 import { NewEvent } from './NewEvent'
 import { NewLot } from './NewLot'
 import { NewOffer } from './NewOffer'
+import { offerHref } from './offerParts'
 import { OfferScreen } from './OfferScreen'
 import { PasteLink } from './PasteLink'
+import { RoomFeed } from './RoomFeed'
 import { RoomView } from './RoomView'
 import { balanceNote } from './settleParts'
 import { SettleScreen } from './SettleScreen'
 import { Summary } from './Summary'
 import { copyNote } from './summaryParts'
+import { roomClock } from './useRoom'
 import type { SavedRooms } from './useSavedRooms'
 
 export type RoomsView =
   | { kind: 'list' }
   | { kind: 'new' }
   | { kind: 'paste' } // «Вставить ссылку» из меню (#167)
-  | { kind: 'room'; id: string }
+  | { kind: 'room'; id: string; tab?: 'members' } // комната: лента; tab — вкладка «Участники» (#169)
   | { kind: 'new-event'; id: string } // новое событие в комнате id
-  | { kind: 'event'; id: string; event: string } // событие комнаты id
+  | { kind: 'event'; id: string; event: string; side?: string } // событие комнаты id; side — исход с карточки ленты
   | { kind: 'new-offer'; id: string; repeat?: string } // предложить пари в комнате id; repeat — «Повторить» торг (Р-37)
   | { kind: 'offer'; id: string; offer: string } // пари комнаты id
   | { kind: 'new-lot'; id: string } // выставить лот в комнате id (Р-38)
@@ -152,19 +159,27 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
                 <p className="hint">{rooms === null ? 'Загружаю…' : 'Этой комнаты на устройстве нет.'}</p>
               </div>
             ) : view.kind === 'event' ? (
-              <EventScreen key={open.id + '/' + view.event} room={open} eventId={view.event} onUpdate={upsert} />
+              <Split room={open} current={eventHref(open.id, view.event)}>
+                <EventScreen key={open.id + '/' + view.event + '/' + (view.side ?? '')} room={open} eventId={view.event} side={view.side} onUpdate={upsert} />
+              </Split>
             ) : view.kind === 'new-event' ? (
               <NewEvent key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'offer' ? (
-              <OfferScreen key={open.id + '/' + view.offer} room={open} offerId={view.offer} onUpdate={upsert} />
+              <Split room={open} current={offerHref(open.id, view.offer)}>
+                <OfferScreen key={open.id + '/' + view.offer} room={open} offerId={view.offer} onUpdate={upsert} />
+              </Split>
             ) : view.kind === 'new-offer' ? (
               <NewOffer key={open.id + '/' + (view.repeat ?? '')} room={open} repeat={view.repeat} onUpdate={upsert} />
             ) : view.kind === 'lot' ? (
-              <LotScreen key={open.id + '/' + view.lot} room={open} lotId={view.lot} onUpdate={upsert} />
+              <Split room={open} current={lotHref(open.id, view.lot)}>
+                <LotScreen key={open.id + '/' + view.lot} room={open} lotId={view.lot} onUpdate={upsert} />
+              </Split>
             ) : view.kind === 'new-lot' ? (
               <NewLot key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'choice' ? (
-              <ChoiceScreen key={open.id + '/' + view.choice} room={open} choiceId={view.choice} onUpdate={upsert} />
+              <Split room={open} current={choiceHref(open.id, view.choice)}>
+                <ChoiceScreen key={open.id + '/' + view.choice} room={open} choiceId={view.choice} onUpdate={upsert} />
+              </Split>
             ) : view.kind === 'new-choice' ? (
               <NewChoice key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'settle' ? (
@@ -172,11 +187,29 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
             ) : view.kind === 'history' ? (
               <HistoryScreen key={open.id} room={open} onUpdate={upsert} />
             ) : (
-              <RoomView key={open.id} room={open} onUpdate={upsert} onLeft={remove} />
+              <RoomView key={open.id} room={open} tab={view.kind === 'room' && view.tab === 'members' ? 'members' : 'feed'} onUpdate={upsert} onLeft={remove} />
             )
           ) : null}
         </section>
       </div>
+    </div>
+  )
+}
+
+// Раскладка «лента + открытое» (Р-50, #169): на компьютере (от 1024 px) слева — лента комнаты одной
+// колонкой, открытый спор отмечен; справа — экран спора. На телефоне и планшете ленты рядом нет (CSS):
+// экран спора — как был. Часы — общие часы комнаты (их ведёт экран спора, useRoom)
+function Split({ room, current, children }: { room: SavedRoom; current: string; children: ReactNode }) {
+  return (
+    // В разметке спор — первым (Tab и чтец экрана — сначала открытое), лента — второй; слева её ставит CSS
+    <div className="room-split">
+      <div className="room-split-open">{children}</div>
+      <aside className="room-split-feed" aria-label={'Лента комнаты «' + room.name + '»'}>
+        <a className="room-split-head" href={'#/room/' + room.id}>
+          {room.name}
+        </a>
+        <RoomFeed room={room} clock={roomClock(room.id)} current={current} compact />
+      </aside>
     </div>
   )
 }

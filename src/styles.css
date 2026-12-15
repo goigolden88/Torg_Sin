@@ -2247,6 +2247,326 @@ h3 {
   }
 }
 
+/* ─── Комната: лента споров и вкладки (Р-50, #169) ─────────────────────────── */
+
+/* Телефон: вкладки — полосой внизу экрана, «+ Спор» — круглой кнопкой над ней справа; низ комнаты —
+   с запасом под них */
+.room {
+  --tabbar-h: 3.5rem;
+  padding-bottom: calc(var(--pad) + var(--tabbar-h) + 4.5rem + env(safe-area-inset-bottom));
+}
+
+.room-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.room-head .room-title {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.new-dispute {
+  position: fixed;
+  right: calc(var(--pad) + env(safe-area-inset-right));
+  bottom: calc(var(--tabbar-h) + 0.75rem + env(safe-area-inset-bottom));
+  z-index: 15;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-color);
+  box-shadow: 0 6px 16px var(--shadow);
+}
+
+/* Во вкладке «Участники» на телефоне кнопки нет: новые споры — из ленты */
+.room-members .new-dispute {
+  display: none;
+}
+
+.room-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: var(--tabbar-h);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.room-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.room-tab[aria-current='page'] {
+  color: var(--text);
+  box-shadow: inset 0 3px 0 var(--text);
+}
+
+.room-tab:focus-visible,
+.feed-chip:focus-visible,
+.feed-open:focus-visible,
+.kind-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.room-tab-note {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-tab-note.win {
+  color: var(--yes);
+}
+
+.room-tab-note.loss {
+  color: var(--no);
+}
+
+/* Ведущему над лентой — «Заявки в комнату: N» */
+.requests-brief {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-s);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.requests-brief a {
+  color: inherit;
+}
+
+/* Лента: чипы фильтров (переносятся на вторую строку, прокрутки вбок нет) и карточки */
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+.feed-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.feed-chip {
+  min-height: var(--tap);
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feed-chip.hot {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.feed-chip[aria-pressed='true'] {
+  background: var(--button);
+  color: var(--button-text);
+}
+
+.feed-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.feed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  height: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* «Ждут вас» — рамкой «предупреждение» */
+.feed-card.waiting {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn-soft);
+}
+
+/* Окончательные — приглушённые, внизу ленты */
+.feed-card.final {
+  background: var(--surface-2);
+}
+
+.feed-card.final .feed-title {
+  color: var(--muted);
+}
+
+/* Открытый спор в ленте рядом с ним (компьютер) */
+.feed-card.current {
+  border-color: var(--text);
+}
+
+.feed-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.feed-step {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.feed-card.waiting .feed-step,
+.feed-waiting {
+  color: var(--warn);
+}
+
+.feed-waiting {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.feed-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.feed-title {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.feed-big {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+  text-align: right;
+}
+
+.feed-number {
+  font-size: clamp(1.35rem, 5vw, 1.65rem);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.feed-number.yes {
+  color: var(--yes);
+}
+
+.feed-number.no {
+  color: var(--no);
+}
+
+.feed-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.feed-mine {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.feed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.feed-action {
+  flex: 1 1 6rem;
+  padding: 0 0.75rem;
+}
+
+.feed-action.alt {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* «Новый спор»: выбор вида — ссылками на нынешние формы */
+.kind-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.kind-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-height: var(--tap);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.kind-name {
+  font-weight: 700;
+}
+
+/* «Лента + открытое»: ленты рядом со спором до 1024 px нет */
+.room-split-feed {
+  display: none;
+}
+
 /* ─── Компьютер: меню слева, содержимое — от краёв окна ───────────────────── */
 
 @media (min-width: 1024px) {
@@ -2446,6 +2766,99 @@ h3 {
   .event-side > section > h3 {
     margin-top: 0.5rem;
   }
+
+  /* Комната (#169): вкладки — строкой чипов под названием, «+ Спор» — в шапке; лента — в две колонки */
+  .room {
+    padding-bottom: 1.5rem;
+  }
+
+  .new-dispute,
+  .room-members .new-dispute {
+    display: inline-flex;
+    align-items: center;
+    position: static;
+    box-shadow: none;
+  }
+
+  .room-tabs {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .room-tab {
+    flex-direction: row;
+    gap: 0.4rem;
+    padding: 0 0.9rem;
+    border-radius: 999px;
+    background: var(--surface-2);
+    font-size: 0.9rem;
+  }
+
+  .room-tab[aria-current='page'] {
+    background: var(--button);
+    color: var(--button-text);
+    box-shadow: none;
+  }
+
+  .room-tab[aria-current='page'] .room-tab-note {
+    color: inherit;
+  }
+
+  .feed:not(.compact) .feed-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* «Лента + открытое»: слева лента комнаты одной колонкой (своя прокрутка), справа — спор */
+  .room-split {
+    display: grid;
+    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  .room-split-open {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .room-split-feed {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+
+  .room-split-feed .feed {
+    margin-top: 0;
+  }
+
+  .room-split-head {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--text);
+    font-size: 1.1rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  /* Список своего вида у экрана спора — уже в ленте слева */
+  .room-split .event-side > .events {
+    display: none;
+  }
 }
 
 /* ─── Широкий компьютер: событие и «Новое событие» — в две колонки ────────── */
@@ -2476,5 +2889,10 @@ h3 {
   /* «Расчёт»: слева свой блок и режим, справа переводы; «Все участники» — под обеими */
   .settle .settle-all {
     grid-column: 1 / -1;
+  }
+
+  /* Спор рядом с лентой комнаты (#169) — одной колонкой: двум колонкам там тесно */
+  .room-split .event {
+    display: flex;
   }
 }

@@ -40,7 +40,8 @@ type Ask = { outcome: string; units: number }
 type Placed = { text: string; n: number } // n — номер принятой ставки на экране: поле суммы очищается
 type Panel = 'none' | 'clarify' | 'cancel'
 
-export function EventScreen({ room, eventId, onUpdate }: { room: SavedRoom; eventId: string; onUpdate: (room: SavedRoom) => void }) {
+// side — исход, выбранный на карточке ленты («Да / Нет», #169): в ставке он выбран сразу
+export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom; eventId: string; side?: string; onUpdate: (room: SavedRoom) => void }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const event = savedEvents(room).find((e) => e.id === eventId)
   const now = useServerNow(clock, !!event && !event.cancelled)
@@ -127,7 +128,7 @@ export function EventScreen({ room, eventId, onUpdate }: { room: SavedRoom; even
         <Bars room={room} event={event} />
 
         {status === 'open' &&
-          (iAmDropped(room) ? <p className="hint">{DROPPED_NOTE}</p> : <BetForm room={room} event={event} sync={sync} onAsk={setAsk} placed={placed} />)}
+          (iAmDropped(room) ? <p className="hint">{DROPPED_NOTE}</p> : <BetForm room={room} event={event} side={side} sync={sync} onAsk={setAsk} placed={placed} />)}
 
         {mayClarify || mayCancel ? (
           <div className="row">
@@ -222,19 +223,22 @@ function Bars({ room, event }: { room: SavedRoom; event: EventView }) {
 function BetForm({
   room,
   event,
+  side,
   sync,
   onAsk,
   placed,
 }: {
   room: SavedRoom
   event: EventView
+  side?: string
   sync: Sync
   onAsk: (ask: Ask) => void
   placed: Placed | null
 }) {
-  // Предмет спора (Р-26) видит только доступные ему исходы; в событии со своими исходами — не ставит
+  // Предмет спора (Р-26) видит только доступные ему исходы; в событии со своими исходами — не ставит.
+  // Исход с карточки ленты (side) — выбран сразу, если на него можно ставить
   const allowed = betOutcomes(event, room.memberId)
-  const [outcome, setOutcome] = useState(allowed[0]?.id ?? '')
+  const [outcome, setOutcome] = useState(allowed.find((o) => o.id === side)?.id ?? allowed[0]?.id ?? '')
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   // Ставка принята — сумма стирается: следующая вводится заново и снова с подтверждением
