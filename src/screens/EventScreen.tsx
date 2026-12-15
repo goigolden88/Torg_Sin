@@ -36,20 +36,8 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedEvents, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
-import {
-  addToAmount,
-  basisLine,
-  BET_SORTS,
-  betFilterChips,
-  betRows,
-  betsEmptyText,
-  outcomeTone,
-  QUICK_SUMS,
-  sameFilter,
-  toneClass,
-  type BetFilter,
-  type BetSort,
-} from './betParts'
+import { BetFilterBar } from './BetFilterBar'
+import { addToAmount, basisLine, betFilterChips, betRows, betsEmptyText, outcomeTone, QUICK_SUMS, toneClass, type BetFilter, type BetSort } from './betParts'
 import { ChanceChart } from './ChanceChart'
 import { ChatButton } from './ChatButton'
 import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
@@ -530,31 +518,14 @@ function Bets({
   return (
     <section aria-label="Ставки" className="bets">
       {event.bets.length > 0 && (
-        <>
-          <div className="feed-chips" role="group" aria-label="Какие ставки показать">
-            {betFilterChips(event, room.memberId).map((c) => (
-              <button
-                key={typeof c.filter === 'string' ? c.filter : 'o-' + c.filter.outcome}
-                className={'feed-chip bet-chip' + (c.tone ? ' ' + toneClass(c.tone) : '')}
-                type="button"
-                aria-pressed={sameFilter(c.filter, filter)}
-                onClick={() => onFilter(c.filter)}
-              >
-                {c.label} <span className="feed-count">{c.count}</span>
-              </button>
-            ))}
-          </div>
-          <div className="feed-chips bet-sort" role="group" aria-labelledby="bet-sort-label">
-            <span className="hint" id="bet-sort-label">
-              Сначала:
-            </span>
-            {BET_SORTS.map((s) => (
-              <button key={s.key} className="feed-chip bet-chip" type="button" aria-pressed={sort === s.key} onClick={() => onSort(s.key)}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </>
+        <BetFilterBar
+          chips={betFilterChips(event, room.memberId)}
+          filter={filter}
+          sort={sort}
+          label="Какие ставки показать"
+          onFilter={onFilter}
+          onSort={onSort}
+        />
       )}
       {rows.length === 0 ? (
         <p className="hint">{betsEmptyText(filter, event.bets.length)}</p>

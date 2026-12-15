@@ -6,8 +6,10 @@
 import { auctionLatestEnd } from '../rules/auction'
 import { choiceDebts, choiceOutcome, type ChoiceOutcome, type ChoiceRoom, type ChoiceState } from '../rules/choice'
 import { formatCountdown, formatDateTime } from '../rules/date'
+import { chancePercents } from '../rules/pool'
 import type { ChoiceView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
+import { filterChips, filterRows, outcomeTone, sortBets, type BetFilter, type BetSort, type FilterChip, type RowOf, type Tone } from './betParts'
 import { money, nameOf } from './eventParts'
 import { who } from './offerParts'
 
@@ -129,6 +131,82 @@ export function optionStakers(room: SavedRoom, v: Pick<ChoiceView, 'stakes'>, op
   const sums = new Map<string, number>()
   for (const s of v.stakes) if (s.option === optionId) sums.set(s.by, (sums.get(s.by) ?? 0) + s.amount)
   return [...sums].map(([by, amount]) => `${who(room, by)} — ${money(amount, room.currency)}`)
+}
+
+// Варианты полосами (#171): сумма, доля от всего вложенного (целые проценты, в сумме 100 — chancePercents),
+// лидер — единственный с наибольшей суммой, пока идут вклады; поровну наверху — «поровну» у каждого;
+// решён — «победил»; мой вариант; цвет — по месту варианта (outcomeTone, как свои исходы пула)
+export type ChoiceBar = {
+  id: string
+  title: string
+  total: number
+  share: number // 0…1 — ширина полосы
+  percent: number | null // вкладов нет — null
+  mark: 'lead' | 'tie' | 'won' | null
+  mine: boolean
+  tone: Tone
+}
+
+export function choiceBars(v: Pick<ChoiceView, 'options' | 'stakes'>, me: string, out: Pick<ChoiceOutcome, 'status' | 'winner'>): ChoiceBar[] {
+  const sum = v.options.reduce((s, o) => s + o.total, 0)
+  const shares = v.options.map((o) => (sum > 0 ? o.total / sum : null))
+  const percents = chancePercents(shares)
+  const top = Math.max(0, ...v.options.map((o) => o.total))
+  const tops = v.options.filter((o) => o.total === top).length
+  const going = out.status === 'open' || out.status === 'draw'
+  const mine = myOption(v, me)
+  return v.options.map((o, i) => ({
+    id: o.id,
+    title: o.title,
+    total: o.total,
+    share: shares[i] ?? 0,
+    percent: percents[i],
+    mark: o.id === out.winner ? 'won' : going && top > 0 && o.total === top ? (tops === 1 ? 'lead' : 'tie') : null,
+    mine: o.id === mine,
+    tone: outcomeTone(o.title, i),
+  }))
+}
+
+// Строка основания под полосами: «Всего вложено 1 200 ₽ · лидер „Ладога“ — 800 ₽» / «… · поровну: „Пицца“ и
+// „Суши“ — по 200 ₽» / «… · победил „Ладога“ — 800 ₽»; фаза вариантов — когда появятся суммы; вкладов нет —
+// «Вкладов пока нет» / «Вкладов не было»
+export function choiceBasisLine(room: SavedRoom, v: ChoiceView, out: Pick<ChoiceOutcome, 'status' | 'winner'>): string {
+  if (out.status === 'options') return `Вклады — с ${formatDateTime(v.optionsUntil)}: тогда появятся суммы.`
+  const sum = (n: number) => money(n, room.currency)
+  const total = v.options.reduce((s, o) => s + o.total, 0)
+  if (total === 0) return out.status === 'open' ? 'Вкладов пока нет' : 'Вкладов не было'
+  const bars = choiceBars(v, room.memberId, out)
+  const won = bars.find((b) => b.mark === 'won')
+  const lead = bars.find((b) => b.mark === 'lead')
+  const tie = bars.filter((b) => b.mark === 'tie')
+  const tail = won
+    ? `победил „${won.title}“ — ${sum(won.total)}`
+    : lead
+      ? `лидер „${lead.title}“ — ${sum(lead.total)}`
+      : tie.length > 1
+        ? `поровну: ${tie.map((b) => `„${b.title}“`).join(' и ')} — по ${sum(tie[0].total)}`
+        : null
+  return [`Всего вложено ${sum(total)}`, tail].filter(Boolean).join(' · ')
+}
+
+// Вклады во вкладке «Вклады» — тем же фильтром и порядком, что ставки пула (#171): «Все · <варианты> · Мои»,
+// новые / старые / больше / меньше
+type Stake = ChoiceView['stakes'][number]
+const STAKE_OF: RowOf<Stake> = { by: (s) => s.by, outcome: (s) => s.option }
+
+export function stakeRows(v: Pick<ChoiceView, 'stakes'>, me: string, filter: BetFilter, sort: BetSort): Stake[] {
+  return sortBets(filterRows(v.stakes, filter, me, STAKE_OF), sort)
+}
+
+export function stakeChips(v: Pick<ChoiceView, 'stakes' | 'options'>, me: string): FilterChip[] {
+  return filterChips(v.stakes, v.options, me, STAKE_OF)
+}
+
+// Пусто под фильтром — словами
+export function stakesEmptyText(filter: BetFilter, total: number, status: ChoiceOutcome['status']): string {
+  if (total === 0) return status === 'options' ? 'Вкладов пока нет: вклады — после фазы вариантов.' : status === 'open' ? 'Вкладов пока нет.' : 'Вкладов не было.'
+  if (filter === 'mine') return 'Вы ещё не вкладывали.'
+  return 'В этот вариант вкладов нет.'
 }
 
 // Окно вклада (основание числа, Р-10): «Вы вкладываете 500 ₽ в „Ладога“ — если он победит, заплатите

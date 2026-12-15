@@ -8,6 +8,7 @@ import { formatDateTime } from '../rules/date'
 import { lotOutcome, type LotOutcome, type LotRoom, type LotState } from '../rules/lot'
 import type { CourtVerdict, LotStatus, LotView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
+import { filterChips, filterRows, sortBets, type BetFilter, type BetSort, type FilterChip, type RowOf } from './betParts'
 import { courtCaseOf } from './courtParts'
 import { money, nameOf } from './eventParts'
 import { auctionOpenText, who } from './offerParts'
@@ -133,6 +134,51 @@ export function lotBidAskText(room: SavedRoom, v: LotView, amount: number): { bo
   if (amount < 2 * base) return { body, twice: null }
   const what = best ? `лучшей ставки (${sum(best.amount)})` : `старта (${sum(v.start)})`
   return { body, twice: `${sum(amount)} — вдвое больше ${what}. Проверьте, нет ли лишнего нуля: ставка не отзывается.` }
+}
+
+// Лучшая ставка крупно (#171): сумма и подпись под ней — «лучшая · Вера (вы)», после торга с победителем —
+// «выиграла · Гена»; ставок нет — старт: «старт · ставок нет» (после торга — «ставок не было»)
+export function lotBest(room: SavedRoom, v: LotView, out: Pick<LotOutcome, 'status' | 'winner'>): { amount: number; label: string } {
+  const best = v.bids[v.bids.length - 1]
+  if (!best) return { amount: v.start, label: out.status === 'open' ? 'старт · ставок нет' : 'старт · ставок не было' }
+  if (out.status !== 'open' && out.winner) return { amount: out.winner.amount, label: `выиграла · ${who(room, out.winner.by)}` }
+  return { amount: best.amount, label: `лучшая · ${who(room, best.by)}` }
+}
+
+// Строка основания под крупным числом: «Старт 1 000 ₽ · шаг 100 ₽ · ставок: 2», пока торг идёт — и
+// «следующая — от 1 600 ₽» (лучшая + шаг, ставок нет — старт)
+export function lotBasisLine(v: LotView, currency: string, open: boolean): string {
+  const sum = (n: number) => money(n, currency)
+  const parts = [`Старт ${sum(v.start)}`, `шаг ${sum(v.step)}`, v.bids.length > 0 ? `ставок: ${v.bids.length}` : 'ставок нет']
+  if (open) parts.push(`следующая — от ${sum(nextLotBid(v))}`)
+  return parts.join(' · ')
+}
+
+// Кнопка билета ставки: «Перебить: 1 600 ₽»; ставок нет — «Сделать ставку: 1 000 ₽»; лучшая моя — «Поднять
+// ставку: …»; в поле не сумма — без числа
+export function lotBidButton(v: LotView, me: string, amount: number | null, currency: string): string {
+  const best = v.bids[v.bids.length - 1]
+  const verb = !best ? 'Сделать ставку' : best.by === me ? 'Поднять ставку' : 'Перебить'
+  return amount === null ? verb : `${verb}: ${money(amount, currency)}`
+}
+
+// Ставки лота во вкладке «Ставки» — тем же фильтром и порядком, что у пула (#171): «Все · Мои», новые /
+// старые / больше / меньше
+type LotBid = LotView['bids'][number]
+const LOT_BID_OF: RowOf<LotBid> = { by: (b) => b.by, outcome: () => null }
+
+export function lotBidRows(v: LotView, me: string, filter: BetFilter, sort: BetSort): LotBid[] {
+  return sortBets(filterRows(v.bids, filter, me, LOT_BID_OF), sort)
+}
+
+export function lotBidChips(v: LotView, me: string): FilterChip[] {
+  return filterChips(v.bids, [], me, LOT_BID_OF)
+}
+
+// Пусто под фильтром — словами: ставок нет вовсе или нет моих (других фильтров у лота нет)
+export function lotBidsEmptyText(total: number, open: boolean): string {
+  if (total === 0) return open ? 'Ставок пока нет.' : 'Ставок не было.'
+  return 'Вы не ставили.'
 }
 
 // Вас перебили: торг идёт, у меня есть ставка, а лучшая — чужая

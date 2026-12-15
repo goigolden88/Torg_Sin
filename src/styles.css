@@ -1409,10 +1409,16 @@ h3 {
 }
 
 .bets,
-.terms {
+.terms,
+.tab-outcome {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.tab-outcome > p,
+.tab-outcome > .outcome {
+  margin: 0;
 }
 
 /* Чип исхода в фильтре ставок — выбранный его цветом; длинное название переносится */
