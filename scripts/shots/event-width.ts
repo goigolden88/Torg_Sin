@@ -1,4 +1,4 @@
-import { api, CONTENT_MAX, Device, EVENT_WIDTHS, PASSWORD, PLACEMENT, SITE, SIZES, sleep, type Cdp, type Placement, type ServerModule } from './common.ts'
+import { api, CONTENT_MAX, Device, EVENT_WIDTHS, PASSWORD, pickSide, PLACEMENT, SITE, SIZES, sleep, type Cdp, type Placement, type ServerModule } from './common.ts'
 
 // Событие и «Новое событие» на компьютере (#30, #38): на 1024–2560 px, меню развёрнуто и свёрнуто,
 // карточка — во всю ширину области справа от меню (не шире --content-max), область — по центру;
@@ -130,6 +130,95 @@ export async function eventWidth(cdp: Cdp, startServer: ServerModule['startServe
       if (size.width === 1440) await host.shot('37-komnata-shirina')
     }
     if (problems.length) throw new Error('Раскладка события:\n' + problems.join('\n'))
+
+    // Пул, приём идёт (#170): вероятность крупно, строка основания, билет ставки — на телефоне у низа
+    // экрана, на компьютере справа от ленты под спором; ставки с фильтром и порядком, «Условия».
+    // Ставки: Боря 350 ₽ на «Нет», Аня 300 ₽ на «Да», Боря 100 ₽ на «Нет» — банк 750 ₽
+    const DAY = 24 * HOUR
+    const rainAt = Date.now() + shift + DAY
+    const rain = await api<{ event: { id: string } }>(server, `${rooms}/events`, room.key, {
+      condition: 'В субботу на даче будет дождь',
+      check: 'Кто на даче — в полдень присылает фото неба в общий чат',
+      closesAt: rainAt,
+      expectedAt: rainAt + DAY,
+    })
+    const bet = (key: string, outcome: string, amount: number) => api(server, `${rooms}/events/${rain.event.id}/bets`, key, { outcome, amount })
+    await bet(j.key, '2', 35000)
+    await sleep(50) // время ставок — порознь
+    await bet(room.key, '1', 30000)
+    await sleep(50)
+    await bet(j.key, '2', 10000)
+    const rainHref = `${SITE}#/room/${room.roomId}/event/${rain.event.id}`
+    const amounts = () => host.eval<string[]>(`[...document.querySelectorAll('.feed-row')].map((r) => r.children[1].innerText.replace(/\\u00a0/g, ' '))`)
+    const expect = (what: string, got: unknown, want: unknown) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`Пул: ${what} — ${JSON.stringify(got)}, а ждали ${JSON.stringify(want)}`)
+    }
+    for (const size of SIZES) {
+      await host.resize(size)
+      await nav(false)
+      // Через комнату: тот же адрес экран не открывает заново — сумма и выбор с прошлой ширины остались бы
+      await open(`${SITE}#/room/${room.roomId}`, 'Участники')
+      await open(rainHref, 'В субботу на даче будет дождь')
+      await host.waitIn('.event-basis', 'Банк 750 ₽ · на „Да“ 300 ₽ — коэф 2,5 · на „Нет“ 450 ₽ — коэф 1,67')
+      await host.waitIn('.chances', '40 %')
+      await host.waitIn('.chances', '60 %')
+      // Билет — виден без прокрутки: на телефоне прижат к низу экрана, на компьютере — справа от ленты, под спором
+      const ticket = await host.eval<{ top: number; bottom: number; left: number; screen: number; main: number; feed: number | null }>(`(() => {
+        scrollTo(0, 0)
+        const t = document.querySelector('form.ticket').getBoundingClientRect()
+        const feed = document.querySelector('.room-split-feed')
+        return {
+          top: Math.round(t.top),
+          bottom: Math.round(t.bottom),
+          left: Math.round(t.left),
+          screen: innerHeight,
+          main: Math.round(document.querySelector('.event-main').getBoundingClientRect().top),
+          feed: feed && feed.offsetParent !== null ? Math.round(feed.getBoundingClientRect().right) : null,
+        }
+      })()`)
+      console.log(`  билет, ${size.width} px: ${JSON.stringify(ticket)}`)
+      if (ticket.bottom > ticket.screen + 1 || ticket.top < 0) throw new Error(`Пул на ${size.width} px: билет не виден без прокрутки ${JSON.stringify(ticket)}`)
+      if (size.width < 600 && ticket.screen - ticket.bottom > 1) throw new Error(`Пул на ${size.width} px: билет не у низа экрана ${JSON.stringify(ticket)}`)
+      if (size.width >= 1280 && (ticket.feed === null || ticket.left < ticket.feed || ticket.top < ticket.main)) {
+        throw new Error(`Пул на ${size.width} px: билет не справа от ленты под спором ${JSON.stringify(ticket)}`)
+      }
+      // Билет: «Нет», +500 — выигрыш до нажатия; +100 — пересчитался
+      await pickSide(host, 'Нет')
+      await host.press('+500')
+      expect('сумма после +500', await host.value('form.ticket input.input'), '500')
+      const win500 = await host.waitIn('.ticket-win', 'Если выиграет „Нет“ — получите ≈')
+      await host.press('+100')
+      expect('сумма после +100', await host.value('form.ticket input.input'), '600')
+      const win600 = await host.waitIn('.ticket-win', 'Если выиграет „Нет“ — получите ≈')
+      if (win500 === win600) throw new Error('Пул: выигрыш в билете не пересчитался после +100: ' + win600)
+      await host.shot('33a-pul-bilet')
+      // Ставки: новые сверху; «Нет» — только на «Нет»; «Больше» — крупные сверху; выбор держится между опросами
+      expect('ставки, новые сверху', await amounts(), ['100 ₽ на „Нет“', '300 ₽ на „Да“', '350 ₽ на „Нет“'])
+      await host.press('Нет 2')
+      expect('ставки на «Нет»', await amounts(), ['100 ₽ на „Нет“', '350 ₽ на „Нет“'])
+      await host.press('Больше')
+      expect('ставки на «Нет», больше сверху', await amounts(), ['350 ₽ на „Нет“', '100 ₽ на „Нет“'])
+      await host.shot('33b-pul-stavki-filtr')
+      await sleep(6000) // опрос сервера — раз в 5 с
+      expect('ставки после опроса', await amounts(), ['350 ₽ на „Нет“', '100 ₽ на „Нет“'])
+      await host.press('Все 3')
+      expect('все ставки, больше сверху', await amounts(), ['350 ₽ на „Нет“', '300 ₽ на „Да“', '100 ₽ на „Нет“'])
+      await host.press('Мои 1')
+      expect('мои ставки', await amounts(), ['300 ₽ на „Да“'])
+      // «Условия»: как проверяем, автор, сроки
+      await host.press('Условия')
+      await host.waitText('Как проверяем')
+      await host.waitIn('.terms', 'Кто на даче — в полдень присылает фото неба в общий чат')
+      await host.waitIn('.terms', 'Уточнений нет.')
+      await host.shot('33c-pul-usloviya')
+      // 320 px: без прокрутки вбок
+      if (size.width < 600) {
+        await host.resize({ name: '320', width: 320, height: 700 })
+        await open(rainHref, 'В субботу на даче будет дождь')
+        const scroll = await host.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        if (scroll > 0) throw new Error(`Пул на 320 px: прокрутка вбок ${scroll} px`)
+      }
+    }
   } finally {
     await server.close()
   }

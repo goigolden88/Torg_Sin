@@ -1,6 +1,8 @@
 // График «вероятность по ставкам во времени» на экране события (как у Polymarket): по горизонтали —
 // от заведения события до сейчас (по часам сервера) или до закрытия приёма, по вертикали 0–100 %,
-// ломаная на каждый исход своим цветом (--series-N в styles.css), точка на каждую ставку. Точки —
+// ломаная на каждый исход своим цветом — «Да» и «Нет» цветами «да» / «нет», свои исходы — --series-N
+// (outcomeTone, тот же цвет, что у крупной вероятности над графиком: она и есть легенда, #170), точка на
+// каждую ставку. Точки —
 // chanceHistory из pool.ts, здесь не считаем заново. Подпись ставки — под графиком: по нажатию на
 // телефоне, по наведению на компьютере, стрелками с клавиатуры; выбирается ближайшая по времени
 // ставка. Новые ставки приходят опросом экрана (useRoom) — график перерисовывается сам.
@@ -12,6 +14,7 @@ import { closingAt } from '../rules/event'
 import { chanceHistory, chancePercents, formatChance } from '../rules/pool'
 import type { EventView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
+import { outcomeTone, toneClass } from './betParts'
 import { money, nameOf } from './eventParts'
 
 const MINUTE = 60_000
@@ -25,12 +28,12 @@ export function ChanceChart({ room, event, now }: { room: SavedRoom; event: Even
 
   if (points.length < 2) {
     return (
-      <section aria-label="Вероятность по ставкам">
-        <h3>Вероятность по ставкам</h3>
+      <section aria-label="Вероятность по ставкам" className="chart">
         <p className="hint">График появится после второй ставки.</p>
       </section>
     )
   }
+  const tone = (i: number) => toneClass(outcomeTone(event.outcomes[i].title, i))
 
   // Ось времени: от заведения события до сейчас или до закрытия приёма — в срок или досрочным
   // предложением исхода (closingAt, Р-27); отменено — до отмены; часы телефона и сервера могут
@@ -52,7 +55,6 @@ export function ChanceChart({ room, event, now }: { room: SavedRoom; event: Even
     const pct = chancePercents(shares)
     return shares.map((s, i) => formatChance(s, pct[i]))
   }
-  const lastLabels = labels(last)
   const pickedLabels = selected !== null ? labels(points[selected]) : null
 
   // Ближайшая по времени ставка к точке касания
@@ -76,17 +78,6 @@ export function ChanceChart({ room, event, now }: { room: SavedRoom; event: Even
 
   return (
     <section aria-label="Вероятность по ставкам" className="chart">
-      <h3>Вероятность по ставкам</h3>
-      <ul className="chart-legend">
-        {event.outcomes.map((o, i) => (
-          <li key={o.id} className={`chart-key series-${i + 1}`}>
-            <span className="chart-swatch" aria-hidden="true" />
-            <span className="chart-key-title">{o.title}</span>
-            <span className="chart-key-chance">{lastLabels[i]}</span>
-          </li>
-        ))}
-      </ul>
-
       <div className="chart-frame">
         <div className="chart-y" aria-hidden="true">
           {[100, 50, 0].map((t) => (
@@ -120,7 +111,7 @@ export function ChanceChart({ room, event, now }: { room: SavedRoom; event: Even
               const dots = points.map((p) => `M${x(p.at)} ${y(p.chances[o.id] ?? 0)}h0.001`).join('')
               const at = selected !== null ? points[selected] : null
               return (
-                <g key={o.id} className={`series-${i + 1}`}>
+                <g key={o.id} className={tone(i)}>
                   <polyline className="chart-line" points={line.join(' ')} vectorEffect="non-scaling-stroke" />
                   <path className="chart-dots" d={dots} vectorEffect="non-scaling-stroke" />
                   {at && <path className="chart-dot-on" d={`M${x(at.at)} ${y(at.chances[o.id] ?? 0)}h0.001`} vectorEffect="non-scaling-stroke" />}
@@ -145,7 +136,7 @@ export function ChanceChart({ room, event, now }: { room: SavedRoom; event: Even
             <p className="hint">После этой ставки:</p>
             <ul className="chart-tip-list">
               {event.outcomes.map((o, i) => (
-                <li key={o.id} className={`chart-key series-${i + 1}`}>
+                <li key={o.id} className={`chart-key ${tone(i)}`}>
                   <span className="chart-swatch" aria-hidden="true" />
                   <span className="chart-key-title">{o.title}</span>
                   <span className="chart-key-chance">{pickedLabels?.[i]}</span>

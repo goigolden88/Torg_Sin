@@ -146,9 +146,12 @@ export async function feed(cdp: Cdp, size: Size, startServer: ServerModule['star
     await anya.press('Споры')
     await anya.waitText('Велосипед «Кама»')
     await anya.press('Нет')
-    await anya.waitText('Как проверяем')
+    await anya.waitText('Сумма, ₽')
     await anya.waitText('На исход')
-    const picked = await anya.eval<string>(`[...document.querySelectorAll('input[name="bet-outcome"]')].find((i) => i.checked)?.parentElement?.innerText.trim() ?? ''`)
+    // В билете ставки (#170) у исхода — название и коэффициент: сверяем название
+    const picked = await anya.eval<string>(
+      `[...document.querySelectorAll('input[name="bet-outcome"]')].find((i) => i.checked)?.parentElement?.querySelector('.ticket-side-title')?.innerText.trim() ?? ''`,
+    )
     if (picked !== 'Нет') throw new Error('В ставке выбран не «Нет»: ' + picked)
     const split = await anya.eval<{ feed: { left: number; right: number } | null; open: { left: number } }>(`(() => {
       const feed = document.querySelector('.room-split-feed')

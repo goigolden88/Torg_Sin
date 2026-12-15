@@ -1031,7 +1031,6 @@ h3 {
 
 .event-list,
 .clarifications,
-.bars,
 .position,
 .feed {
   list-style: none;
@@ -1306,62 +1305,243 @@ h3 {
   border-radius: 0 10px 10px 0;
 }
 
-/* Полоса банка исхода: доля — шириной в процентах */
-.bar-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+/* Цвет исхода (#170): «Да» и «Нет» — цветами «да» / «нет», свои исходы — .series-N (ниже); у каждого
+   класса --c — цвет и --c-soft — мягкий фон */
+.tone-yes {
+  --c: var(--yes);
+  --c-soft: var(--yes-soft);
 }
 
-.bar-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  font-weight: 600;
+.tone-no {
+  --c: var(--no);
+  --c-soft: var(--no-soft);
 }
 
-.bar-title {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.bar-chance {
-  flex: none;
-  color: var(--accent);
-}
-
-.bar {
-  height: 0.75rem;
-  border-radius: 999px;
-  background: var(--surface-3);
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  background: var(--accent);
-}
-
-.bar-row .hint {
+/* Строка статуса над условием — мелко, как шаг карточки ленты */
+.event-step {
+  margin: 0.25rem 0 0;
   font-size: 0.9rem;
 }
 
-.bet-form {
-  margin: 1rem 0 0.5rem;
-  padding: var(--pad);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 0.5rem 1.5rem var(--shadow); /* «билет ставки» макета — над страницей */
+/* Вероятность крупно: по исходу — число его цветом и название; много исходов — переносятся */
+.chances {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.chance {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.chance-value {
+  flex: none;
+  color: var(--c);
+  font-size: clamp(1.6rem, 7vw, 2rem);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chance:not(:first-child) .chance-value {
+  font-size: clamp(1.25rem, 5vw, 1.5rem);
+}
+
+.chance-title {
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.event-basis {
+  margin: 0.5rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+/* Вкладки «Ставки · Условия · Исход» — строкой с чертой под выбранной (макет Р-50) */
+.event-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.event-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.event-tab[aria-selected='true'] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+
+.event-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.event-tab-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.event-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.bets,
+.terms {
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
 }
 
-.bet-form h3 {
+/* Чип исхода в фильтре ставок — выбранный его цветом; длинное название переносится */
+.bet-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bet-chip[class*='tone-'][aria-pressed='true'],
+.bet-chip[class*='series-'][aria-pressed='true'] {
+  background: var(--c);
+  color: var(--on-color);
+}
+
+/* «Сначала: Новые · Старые · Больше · Меньше» — подпись и чипы строкой, переносятся */
+.bet-sort {
+  align-items: center;
+}
+
+.bet-sort .hint {
+  font-size: 0.9rem;
+}
+
+/* Билет ставки (макет Р-50): на телефоне и планшете — во всю ширину карточки, прижат к низу экрана
+   (sticky) и над страницей; от 1024 px — рамкой в колонке спора, тоже у низа окна */
+.ticket {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 1rem calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--pad) var(--pad) calc(var(--pad) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface);
+  box-shadow: 0 -0.5rem 1.5rem var(--shadow);
+}
+
+.ticket > *,
+.ticket .field {
   margin: 0;
 }
 
-.bet-form .chip span {
+.ticket-note {
+  margin: 1rem 0 0;
+}
+
+.ticket-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.4rem;
+}
+
+.ticket-side {
+  position: relative;
+  display: flex;
+}
+
+.ticket-side input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ticket-side > span {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-s);
+  background: var(--c-soft, var(--surface-2));
+  color: var(--c);
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Свой исход: мягкого цвета нет — приглушённая поверхность, название его цветом */
+.ticket-side[class*='series-'] > span {
   background: var(--surface-2);
+}
+
+.ticket-side input:checked + span {
+  background: var(--c);
+  color: var(--on-color);
+}
+
+.ticket-side input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ticket-odds {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+.ticket-quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.ticket-quick .button {
+  padding: 0 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ticket-win {
+  overflow-wrap: anywhere;
+}
+
+.ticket-win b {
+  color: var(--yes);
+  font-variant-numeric: tabular-nums;
+}
+
+.ticket-go {
+  width: 100%;
+  background: var(--yes);
+  color: var(--on-color);
 }
 
 /* Лента ставок и позиция: на телефоне — карточки; шире — строками */
@@ -1381,9 +1561,9 @@ h3 {
   font-weight: 600;
 }
 
-/* График вероятности по ставкам: легенда, слева подписи 0–100 %, рисунок по ширине, под ним —
-   начало и конец оси времени и подпись выбранной ставки. Рисунок тянется по контейнеру (SVG
-   в рамке 0…100), толщина линий и точек — в пикселях экрана */
+/* График вероятности по ставкам: легенда — крупная вероятность над ним (#170), слева подписи 0–100 %,
+   рисунок по ширине, под ним — начало и конец оси времени и подпись выбранной ставки. Рисунок тянется
+   по контейнеру (SVG в рамке 0…100), толщина линий и точек — в пикселях экрана */
 .series-1 { --c: var(--series-1); }
 .series-2 { --c: var(--series-2); }
 .series-3 { --c: var(--series-3); }
@@ -1398,7 +1578,6 @@ h3 {
   gap: 0.5rem;
 }
 
-.chart-legend,
 .chart-tip-list {
   list-style: none;
   margin: 0;
@@ -1433,7 +1612,7 @@ h3 {
 .chart-frame {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: clamp(9rem, 45vw, 15rem) auto;
+  grid-template-rows: clamp(7rem, 32vw, 12rem) auto;
   column-gap: 0.5rem;
   margin-top: 0.5rem;
 }
@@ -2771,6 +2950,18 @@ h3 {
   .event-main > section > h3,
   .event-side > section > h3 {
     margin-top: 0.5rem;
+  }
+
+  /* Билет — рамкой в колонке спора под ним, у низа окна, пока спор прокручивается */
+  .event > .ticket {
+    bottom: 1rem;
+    padding-bottom: var(--pad);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .event-tabs {
+    margin-top: 0.25rem;
   }
 
   /* Комната (#169): вкладки — строкой чипов под названием, «+ Спор» — в шапке; лента — в две колонки */

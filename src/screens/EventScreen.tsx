@@ -1,11 +1,17 @@
-// Экран события-пула (Р-04): условие, «как проверяем», уточнения, автор и предмет спора, отсчёт до
-// закрытия приёма по времени сервера; по каждому исходу — полоса банка с числом и основанием;
-// ставка — с окном подтверждения и честной прикидкой выигрыша; «Лента ставок» и «Ваша позиция».
-// Автору — «Уточнить»; «Отменить событие» — кому правило отмены разрешает сейчас (cancelError, Р-29),
-// с причиной, когда есть чужие ставки. Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное, ставить
-// нельзя. Деньги считает pool.ts — здесь не считаем заново. Исход (EventView.outcome) — EventOutcome.
-// Предмет спора (Р-26): ему — только доступные исходы (betOutcomes); его ставка — пометкой для всех.
-// Помеченному «выбыл» (Р-41) — вместо формы ставки строка «Ведущий пометил вас „выбыл“…»; исход — как раньше
+// Экран события-пула (Р-04, вид — Р-50, #170). Сверху — строка статуса с отсчётом до закрытия приёма по
+// времени сервера, условие, вероятность крупно по каждому исходу (цвета «да» / «нет», свои исходы —
+// --series-N), график (ChanceChart), строка основания «Банк 750 ₽ · на „Да“ 300 ₽ — коэф 2,5 · …» и
+// «Ваша позиция». Ниже — вкладки «Ставки · Условия · Исход»: ставки с фильтром «Все · по исходу · Мои»
+// и порядком «новые / старые / больше / меньше» (betParts.ts), условия — как проверяем, автор, предмет
+// спора, сроки, уточнения; исход — EventOutcome. Вкладку не выбирали — пока приём идёт, «Ставки», потом
+// «Исход»; выбор вкладки, фильтра и порядка держится, пока экран открыт. Внизу — «билет ставки»: исход
+// с коэффициентом, сумма, быстрые +100 / +500 / +1 000, выигрыш при выборе до нажатия (payoutIfWins),
+// «Поставить» — с окном подтверждения; на телефоне билет прижат к низу экрана, на компьютере — в колонке
+// спора под ним; после закрытия приёма билета нет. Автору — «Уточнить»; «Отменить событие» — кому
+// правило отмены разрешает сейчас (cancelError, Р-29), с причиной, когда есть чужие ставки. Состояние —
+// с сервера раз в 5 с (useRoom); нет связи — последнее известное, ставить нельзя. Деньги считает pool.ts —
+// здесь не считаем заново. Предмет спора (Р-26): ему — только доступные исходы (betOutcomes); его ставка —
+// пометкой для всех. Помеченному «выбыл» (Р-41) — вместо билета строка «Ведущий пометил вас „выбыл“…»
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { cancelEvent, clarifyEvent, placeBet } from '../api'
 import { currency as currencyOf, isCurrencyCode, parseAmount } from '../rules/currency'
@@ -16,7 +22,9 @@ import {
   cancelNeedsReason,
   checkClarification,
   checkReason,
+  closingAt,
   eventStatus,
+  mayPropose,
   MAX_EVENT_TEXT,
   NEED_REASON,
   SUBJECT_NO_BETS,
@@ -28,6 +36,20 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedEvents, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
+import {
+  addToAmount,
+  basisLine,
+  BET_SORTS,
+  betFilterChips,
+  betRows,
+  betsEmptyText,
+  outcomeTone,
+  QUICK_SUMS,
+  sameFilter,
+  toneClass,
+  type BetFilter,
+  type BetSort,
+} from './betParts'
 import { ChanceChart } from './ChanceChart'
 import { ChatButton } from './ChatButton'
 import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
@@ -39,8 +61,15 @@ import { useRoom, useServerNow, type Sync } from './useRoom'
 type Ask = { outcome: string; units: number }
 type Placed = { text: string; n: number } // n — номер принятой ставки на экране: поле суммы очищается
 type Panel = 'none' | 'clarify' | 'cancel'
+type Tab = 'bets' | 'terms' | 'outcome'
 
-// side — исход, выбранный на карточке ленты («Да / Нет», #169): в ставке он выбран сразу
+const TABS: readonly { key: Tab; label: string }[] = [
+  { key: 'bets', label: 'Ставки' },
+  { key: 'terms', label: 'Условия' },
+  { key: 'outcome', label: 'Исход' },
+]
+
+// side — исход, выбранный на карточке ленты («Да / Нет», #169): в билете он выбран сразу
 export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom; eventId: string; side?: string; onUpdate: (room: SavedRoom) => void }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const event = savedEvents(room).find((e) => e.id === eventId)
@@ -48,6 +77,9 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
   const [ask, setAsk] = useState<Ask | null>(null)
   const [panel, setPanel] = useState<Panel>('none')
   const [placed, setPlaced] = useState<Placed | null>(null)
+  const [tab, setTab] = useState<Tab | null>(null) // null — не выбирали: по статусу
+  const [filter, setFilter] = useState<BetFilter>('all')
+  const [sort, setSort] = useState<BetSort>('new')
   const busy = useRef(false) // идёт запрос ставки — окно не закрывается
   // Прошедшее событие живёт в «Истории» — «Назад» туда; идущее — в комнату
   const back = event && eventPastAt(event, now) !== null ? historyHref(room.id) : '#/room/' + room.id
@@ -81,34 +113,22 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
   const mayCancel = cancelRefusal === null
   const cancelWhy = !mayCancel && !event.cancelled && (isAuthor || isHost) ? cancelRefusal : null
 
-  // Две обёртки-колонки: «всё про спор и мою ставку» и «график + лента». На телефоне, планшете и
-  // 1024–1279 px — одна под другой (порядок блоков прежний), от 1280 px — рядом (styles.css)
+  // Вкладку не выбирали — пока приём идёт, «Ставки», после — «Исход»
+  const shown: Tab = tab ?? (status === 'open' ? 'bets' : 'outcome')
+
+  // Две обёртки одна под другой: «спор крупно» (.event-main) и «вкладки и действия» (.event-side); билет —
+  // последним, прижат к низу экрана (styles.css). Рядом с лентой комнаты (от 1280 px) — тоже одной колонкой
   return (
     <div className="card event">
       <div className="event-main">
         <BackLink href={back} />
-        <h2 className="event-title">{event.condition}</h2>
-        <p className="event-check">
-          <span className="hint">Как проверяем: </span>
-          {event.check}
-        </p>
-        {event.clarifications.length > 0 && (
-          <ul className="clarifications" aria-label="Уточнения">
-            {event.clarifications.map((c) => (
-              <li key={c.id}>
-                <span className="hint">Уточнение, {formatDateTime(c.at)}: </span>
-                {c.text}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="hint">
-          Автор — {nameOf(room, event.authorId)} · предмет спора — {nameOf(room, event.subjectId)} · исход ожидается к{' '}
-          {formatDateTime(event.expectedAt)}
-        </p>
-        <p>
+        <p className="event-step">
           <StatusLine event={event} now={now} />
         </p>
+        <h2 className="event-title">{event.condition}</h2>
+        <Chances event={event} />
+        <ChanceChart room={room} event={event} now={now} />
+        <p className="event-basis">{basisLine(event, room.currency)}</p>
         {subjectStake(event) && (
           <p>
             <SubjectFlag room={room} event={event} />
@@ -122,13 +142,32 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           </p>
         )}
         {sync.state === 'fail' && <p className="error">{sync.text}</p>}
+        <Position room={room} event={event} />
+      </div>
 
-        <EventOutcome room={room} event={event} now={now} sync={sync} onDone={refresh} />
-
-        <Bars room={room} event={event} />
-
-        {status === 'open' &&
-          (iAmDropped(room) ? <p className="hint">{DROPPED_NOTE}</p> : <BetForm room={room} event={event} side={side} sync={sync} onAsk={setAsk} placed={placed} />)}
+      <div className="event-side">
+        <div className="event-tabs" role="tablist" aria-label="О событии">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              id={'event-tab-' + t.key}
+              className="event-tab"
+              type="button"
+              role="tab"
+              aria-selected={shown === t.key}
+              aria-controls="event-panel"
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+              {t.key === 'bets' && event.bets.length > 0 && <span className="event-tab-count"> {event.bets.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="event-panel" id="event-panel" role="tabpanel" aria-labelledby={'event-tab-' + shown}>
+          {shown === 'bets' && <Bets room={room} event={event} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />}
+          {shown === 'terms' && <Terms room={room} event={event} />}
+          {shown === 'outcome' && <OutcomeTab room={room} event={event} now={now} sync={sync} onDone={refresh} />}
+        </div>
 
         {mayClarify || mayCancel ? (
           <div className="row">
@@ -150,7 +189,6 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           <CancelPanel room={room} event={event} onDone={refresh} onClose={() => setPanel('none')} />
         )}
 
-        <Position room={room} event={event} />
         {mayCallChat(room) && (
           <ChatButton
             room={room}
@@ -159,10 +197,13 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           />
         )}
       </div>
-      <div className="event-side">
-        <ChanceChart room={room} event={event} now={now} />
-        <Feed room={room} event={event} />
-      </div>
+
+      {status === 'open' &&
+        (iAmDropped(room) ? (
+          <p className="hint ticket-note">{DROPPED_NOTE}</p>
+        ) : (
+          <BetTicket room={room} event={event} side={side} sync={sync} onAsk={setAsk} placed={placed} />
+        ))}
 
       {ask && (
         <ConfirmBet
@@ -182,45 +223,30 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
   )
 }
 
-// Полосы банка: по каждому исходу — доля банка, число и основание
-function Bars({ room, event }: { room: SavedRoom; event: EventView }) {
+// Вероятность по ставкам крупно — по каждому исходу его цветом (он же — цвет линии графика); проценты — на
+// весь набор исходов (chancePercents, в сумме 100). Банк пуст — чисел нет: строка основания «Банк пока пуст»
+function Chances({ event }: { event: EventView }) {
   const odds = poolOdds(
     event.outcomes.map((o) => o.id),
     event.bets,
   )
-  // Проценты на весь набор исходов — в сумме 100; одно и то же число на полосе и в строке под ней
+  if (odds.bank === 0) return null
   const percents = chancePercents(odds.outcomes.map((x) => x.chance))
   return (
-    <section aria-label="Банк по исходам">
-      <h3>{odds.bank > 0 ? `Банк ${money(odds.bank, room.currency)}` : 'Банк пока пуст'}</h3>
-      <ul className="bars">
-        {event.outcomes.map((o, i) => {
-          const x = odds.outcomes[i]
-          const chance = formatChance(x.chance, percents[i])
-          return (
-            <li key={o.id} className="bar-row">
-              <div className="bar-head">
-                <span className="bar-title">{o.title}</span>
-                <span className="bar-chance">{x.stake > 0 ? chance : ''}</span>
-              </div>
-              <div className="bar" aria-hidden="true">
-                <div className="bar-fill" style={{ width: `${(x.chance ?? 0) * 100}%` }} />
-              </div>
-              <span className="hint">
-                {x.stake > 0
-                  ? `банк ${money(odds.bank, room.currency)}, на „${o.title}“ ${money(x.stake, room.currency)} — коэффициент ${formatOdds(x.odds)}, вероятность по ставкам ${chance}`
-                  : 'ставок нет'}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+    <ul className="chances" aria-label="Вероятность исходов по ставкам">
+      {event.outcomes.map((o, i) => (
+        <li key={o.id} className={'chance ' + toneClass(outcomeTone(o.title, i))}>
+          <span className="chance-value">{formatChance(odds.outcomes[i].chance, percents[i])}</span>
+          <span className="chance-title">{o.title}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-// Выбор исхода и суммы → окно подтверждения (ставка — только после него)
-function BetForm({
+// Билет ставки: исход с коэффициентом, сумма, быстрые суммы, выигрыш при выборе — до нажатия; «Поставить»
+// → окно подтверждения (ставка — только после него)
+function BetTicket({
   room,
   event,
   side,
@@ -262,25 +288,40 @@ function BetForm({
 
   if (allowed.length === 0) {
     return (
-      <section className="bet-form" aria-label="Ставка">
-        <h3>Поставить</h3>
+      <section className="ticket" aria-label="Ставка">
         <p className="hint">{SUBJECT_NO_BETS}.</p>
       </section>
     )
   }
 
+  // Коэффициент исхода по нынешним ставкам; на исход без ставок — нет
+  const odds = poolOdds(
+    event.outcomes.map((o) => o.id),
+    event.bets,
+  )
+  const oddsOf = (id: string) => odds.outcomes.find((x) => x.outcome === id)?.odds ?? null
+  const title = allowed.find((o) => o.id === outcome)?.title ?? outcome
+  // Выигрыш при выборе — до нажатия, тем же правилом, что в окне подтверждения (payoutIfWins)
+  const parsed = code ? parseAmount(amount, code) : null
+  const win = parsed?.ok ? payoutIfWins(event.bets, outcome, parsed.units) : null
+
   return (
-    <form className="form bet-form" onSubmit={submit} aria-label="Ставка">
-      <h3>Поставить</h3>
+    <form className="form ticket" onSubmit={submit} aria-label="Ставка">
       <fieldset className="field">
         <legend>На исход</legend>
-        <div className="chips">
-          {allowed.map((o) => (
-            <label key={o.id} className="chip">
-              <input type="radio" name="bet-outcome" checked={outcome === o.id} onChange={() => setOutcome(o.id)} />
-              <span>{o.title}</span>
-            </label>
-          ))}
+        <div className="ticket-sides">
+          {allowed.map((o) => {
+            const k = oddsOf(o.id)
+            return (
+              <label key={o.id} className={'ticket-side ' + toneClass(outcomeTone(o.title, event.outcomes.findIndex((x) => x.id === o.id)))}>
+                <input type="radio" name="bet-outcome" checked={outcome === o.id} onChange={() => setOutcome(o.id)} />
+                <span>
+                  <span className="ticket-side-title">{o.title}</span>
+                  {k !== null && <span className="ticket-odds"> · {formatOdds(k)}</span>}
+                </span>
+              </label>
+            )
+          })}
         </div>
         {allowed.length < event.outcomes.length && (
           <span className="hint">Вы — предмет спора: ставить можно только на „{allowed[0].title}“ — остальные видят вашу ставку пометкой.</span>
@@ -290,6 +331,24 @@ function BetForm({
         <span>Сумма, {sign}</span>
         <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Например: 300" autoComplete="off" />
       </label>
+      {code && (
+        <div className="ticket-quick" role="group" aria-label="Прибавить к сумме">
+          {QUICK_SUMS.map((n) => (
+            <button key={n} className="button secondary" type="button" onClick={() => setAmount(addToAmount(amount, n, code))}>
+              +{n.toLocaleString('ru-RU')}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="ticket-win" aria-live="polite">
+        {win !== null ? (
+          <>
+            Если выиграет „{title}“ — получите <b>≈ {money(win, room.currency)}</b> <span className="hint">по нынешним ставкам</span>
+          </>
+        ) : (
+          <span className="hint">Введите сумму — здесь будет, сколько получите, если выиграет „{title}“.</span>
+        )}
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -297,11 +356,9 @@ function BetForm({
       )}
       {placed && <p className="ok">{placed.text}</p>}
       {!online && <p className="hint">Ставить можно, когда есть связь с сервером.</p>}
-      <div className="row">
-        <button className="button" type="submit" disabled={!online}>
-          Поставить
-        </button>
-      </div>
+      <button className="button ticket-go" type="submit" disabled={!online}>
+        Поставить
+      </button>
     </form>
   )
 }
@@ -451,18 +508,59 @@ function Position({ room, event }: { room: SavedRoom; event: EventView }) {
   )
 }
 
-// «Лента ставок»: все ставки, новые сверху
-function Feed({ room, event }: { room: SavedRoom; event: EventView }) {
+// Вкладка «Ставки»: фильтр «Все · по исходу · Мои» с числами и порядок «Сначала: новые / старые / больше /
+// меньше» (betParts.ts); кто, сколько на что, когда
+function Bets({
+  room,
+  event,
+  filter,
+  sort,
+  onFilter,
+  onSort,
+}: {
+  room: SavedRoom
+  event: EventView
+  filter: BetFilter
+  sort: BetSort
+  onFilter: (filter: BetFilter) => void
+  onSort: (sort: BetSort) => void
+}) {
   const title = (id: string) => event.outcomes.find((o) => o.id === id)?.title ?? id
-  const bets = [...event.bets].reverse()
+  const rows = betRows(event, room.memberId, filter, sort)
   return (
-    <section aria-label="Лента ставок">
-      <h3>Лента ставок</h3>
-      {bets.length === 0 ? (
-        <p className="hint">Ставок пока нет.</p>
+    <section aria-label="Ставки" className="bets">
+      {event.bets.length > 0 && (
+        <>
+          <div className="feed-chips" role="group" aria-label="Какие ставки показать">
+            {betFilterChips(event, room.memberId).map((c) => (
+              <button
+                key={typeof c.filter === 'string' ? c.filter : 'o-' + c.filter.outcome}
+                className={'feed-chip bet-chip' + (c.tone ? ' ' + toneClass(c.tone) : '')}
+                type="button"
+                aria-pressed={sameFilter(c.filter, filter)}
+                onClick={() => onFilter(c.filter)}
+              >
+                {c.label} <span className="feed-count">{c.count}</span>
+              </button>
+            ))}
+          </div>
+          <div className="feed-chips bet-sort" role="group" aria-labelledby="bet-sort-label">
+            <span className="hint" id="bet-sort-label">
+              Сначала:
+            </span>
+            {BET_SORTS.map((s) => (
+              <button key={s.key} className="feed-chip bet-chip" type="button" aria-pressed={sort === s.key} onClick={() => onSort(s.key)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {rows.length === 0 ? (
+        <p className="hint">{betsEmptyText(filter, event.bets.length)}</p>
       ) : (
         <ul className="feed">
-          {bets.map((b) => (
+          {rows.map((b) => (
             <li key={b.id} className="feed-row">
               <span className="feed-who">
                 {nameOf(room, b.memberId)}
@@ -478,6 +576,76 @@ function Feed({ room, event }: { room: SavedRoom; event: EventView }) {
       )}
     </section>
   )
+}
+
+// Вкладка «Условия»: как проверяем, автор, предмет спора, сроки, уточнения со временем
+function Terms({ room, event }: { room: SavedRoom; event: EventView }) {
+  const closed = closingAt(event)
+  return (
+    <section aria-label="Условия" className="terms">
+      <ul className="offer-facts">
+        <li>
+          <span className="hint">Как проверяем</span>
+          <span className="event-check">{event.check}</span>
+        </li>
+        <li>
+          <span className="hint">Автор</span>
+          <span>
+            {nameOf(room, event.authorId)}
+            {event.authorId === room.memberId ? ' (вы)' : ''}
+          </span>
+        </li>
+        <li>
+          <span className="hint">Предмет спора</span>
+          <span>
+            {event.subjectId === null ? 'никто' : nameOf(room, event.subjectId)}
+            {event.subjectId !== null && event.subjectId === room.memberId ? ' (вы)' : ''}
+          </span>
+        </li>
+        <li>
+          <span className="hint">Приём ставок до</span>
+          <span>
+            {formatDateTime(event.closesAt)}
+            {closed < event.closesAt ? ` — закрыт досрочно ${formatDateTime(closed)}` : ''}
+          </span>
+        </li>
+        <li>
+          <span className="hint">Исход ожидается к</span>
+          <span>{formatDateTime(event.expectedAt)}</span>
+        </li>
+      </ul>
+      {event.clarifications.length > 0 ? (
+        <ul className="clarifications" aria-label="Уточнения">
+          {event.clarifications.map((c) => (
+            <li key={c.id}>
+              <span className="hint">Уточнение, {formatDateTime(c.at)}: </span>
+              {c.text}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">Уточнений нет.</p>
+      )}
+    </section>
+  )
+}
+
+// Вкладка «Исход» — блок исхода (EventOutcome); пока ему нечего показать (приём идёт и предложить досрочно
+// вы не можете, отменено без исхода) — строкой, чего ждём
+function OutcomeTab({ room, event, now, sync, onDone }: { room: SavedRoom; event: EventView; now: number; sync: Sync; onDone: () => Promise<void> }) {
+  const status = eventStatus(event, now)
+  // То же условие, при котором EventOutcome ничего не показывает
+  const empty = !event.outcome && (status === 'cancelled' || (status === 'open' && !mayPropose({ ...event, hostId: room.hostId }, room.memberId, now)))
+  if (empty) {
+    return (
+      <p className="hint">
+        {status === 'cancelled'
+          ? 'Событие отменено — исхода не будет, ставки возвращены.'
+          : `Исход ожидается к ${formatDateTime(event.expectedAt)}. Его предложат после закрытия приёма ставок.`}
+      </p>
+    )
+  }
+  return <EventOutcome room={room} event={event} now={now} sync={sync} onDone={onDone} />
 }
 
 // «Уточнить» — текст под условием; само условие не меняется никогда

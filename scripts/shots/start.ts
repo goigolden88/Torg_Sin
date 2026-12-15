@@ -1,7 +1,7 @@
 // Начало: «ведущий создаёт комнату → друг просится → ведущий впускает…», события, ссылка для
 // другого устройства, смена ссылки, нет связи с сервером. У каждого «устройства» своё хранилище
 // (отдельный контекст браузера). Комнату ведущий создаёт на общем сервере снимков
-import { api, confirmBet, Device, LAPTOP, PASSWORD, pickPoint, SITE, sleep, type Cdp, type RoomsServer, type ServerModule, type Size } from './common.ts'
+import { api, confirmBet, Device, LAPTOP, PASSWORD, pickPoint, pickSide, SITE, sleep, type Cdp, type RoomsServer, type ServerModule, type Size } from './common.ts'
 
 export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startServer: ServerModule['startServer']) {
   console.log(`Ширина ${size.width} px`)
@@ -196,7 +196,7 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
   await friend.waitText('Пул · приём до')
   await friend.press('В субботу на даче будет дождь')
   await friend.waitText('Банк пока пуст')
-  await friend.press('Да')
+  await pickSide(friend, 'Да')
   await friend.fill('Сумма, ₽', '300')
   await friend.press('Поставить')
   await friend.waitText('при нынешних ставках получите')
@@ -209,7 +209,7 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
 
   // У ведущего — сам, опросом раз в 5 с; ставит 450 ₽ на «Нет»
   await host.waitCount('.feed-row', 1)
-  await host.press('Нет')
+  await pickSide(host, 'Нет')
   await host.fill('Сумма, ₽', '450')
   await host.press('Поставить')
   await host.waitText('при нынешних ставках получите')
@@ -253,7 +253,7 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
       await api(server, `/rooms/${roomId}/events/${event.id}/bets`, key, { outcome, amount })
     }
     await host.goto(SITE + `#/room/${roomId}/event/${event.id}`)
-    await host.waitCount('.chart-key', titles.length + 1)
+    await host.waitCount('.chance', titles.length + 1) // вероятность крупно по каждому исходу (#170)
     await pickPoint(host, 0.75, size.width >= 1024)
     await host.waitText('После этой ставки')
     await host.shot(file)
