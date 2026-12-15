@@ -17,7 +17,8 @@ const BAD_INVITE = 'Ссылка недействительна — попрос
 const BAD_DEVICE = 'Ссылка для другого устройства недействительна — попросите новую'
 
 // Хеш-роутинг: GitHub Pages отдаёт один index.html на любой адрес.
-// #/ — список, #/new — создать комнату, #/paste — «Вставить ссылку», #/room/<номер> — открытая комната, #/settings;
+// #/ — список, #/new — создать комнату, #/paste — «Вставить ссылку», #/room/<номер> — открытая комната (лента),
+// #/room/<номер>/members — её вкладка «Участники», #/settings;
 // #/room/<номер>/event/new — новое событие, #/room/<номер>/event/<номер события> — событие;
 // #/room/<номер>/offer/new — предложить пари, #/room/<номер>/offer/<номер пари> — пари;
 // #/room/<номер>/lot/new — выставить лот, #/room/<номер>/lot/<номер лота> — лот;
@@ -39,17 +40,22 @@ function routeFromHash(): Route {
   }
   const room = /^#\/room\/([^/?]+)$/.exec(hash)
   if (room) return { tab: 'rooms', view: { kind: 'room', id: decodeURIComponent(room[1]) } }
+  // #/room/<номер>/members — вкладка «Участники» (#169)
+  const members = /^#\/room\/([^/?]+)\/members$/.exec(hash)
+  if (members) return { tab: 'rooms', view: { kind: 'room', id: decodeURIComponent(members[1]), tab: 'members' } }
   // #/room/<номер>/settle — «Расчёт» (в комнате на очки — «Таблица очков»)
   const settle = /^#\/room\/([^/?]+)\/settle$/.exec(hash)
   if (settle) return { tab: 'rooms', view: { kind: 'settle', id: decodeURIComponent(settle[1]) } }
   // #/room/<номер>/history — «История»: прошедшие события и пари, итоги участников
   const history = /^#\/room\/([^/?]+)\/history$/.exec(hash)
   if (history) return { tab: 'rooms', view: { kind: 'history', id: decodeURIComponent(history[1]) } }
-  // #/room/<номер>/event/new — новое событие, #/room/<номер>/event/<номер события> — событие
-  const event = /^#\/room\/([^/?]+)\/event\/([^/?]+)$/.exec(hash)
+  // #/room/<номер>/event/new — новое событие, #/room/<номер>/event/<номер события> — событие;
+  // ?side=<исход> — «Да / Нет» с карточки ленты (#169): в ставке выбран этот исход
+  const event = /^#\/room\/([^/?]+)\/event\/([^/?]+)(?:\?side=([^/?&]+))?$/.exec(hash)
   if (event) {
     const id = decodeURIComponent(event[1])
-    return { tab: 'rooms', view: event[2] === 'new' ? { kind: 'new-event', id } : { kind: 'event', id, event: decodeURIComponent(event[2]) } }
+    if (event[2] === 'new') return { tab: 'rooms', view: { kind: 'new-event', id } }
+    return { tab: 'rooms', view: { kind: 'event', id, event: decodeURIComponent(event[2]), ...(event[3] && { side: decodeURIComponent(event[3]) }) } }
   }
   // #/room/<номер>/offer/new?repeat=<номер пари> — «Повторить» не состоявшийся торг (Р-37): форма с его условиями
   const repeat = /^#\/room\/([^/?]+)\/offer\/new\?repeat=([^/?&]+)$/.exec(hash)

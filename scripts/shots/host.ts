@@ -1,5 +1,5 @@
 import { api, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
-import { absent, memberRow, openAs, pressAt, waitRow } from './members.ts'
+import { absent, memberRow, openAs, pressAt, toMembers, waitRow } from './members.ts'
 
 // Передать и взять ведение (Р-42; #146). Свой запасной сервер со сдвигом времени: ведущая Лена, Костя и Вера.
 // Снимки: список участников до — у ведущей («Передать ведение» у каждого, «заходил» под ней, ссылка вместо
@@ -31,7 +31,9 @@ export async function host(cdp: Cdp, size: Size, startServer: ServerModule['star
     const vera = await join('Вера')
 
     // До: у ведущей — «Передать ведение» у каждого, под ней — «заходил», вместо «Выйти» — ссылка к участникам
+    // Участники и ведение — во вкладке «Участники» (#169)
     const lena = await openAs(cdp, size, server, room.roomId, room.key, '', 'Лена')
+    await toMembers(lena)
     await waitRow(lena, 'Лена', 'заходил ')
     await waitRow(lena, 'Костя', 'Передать ведение')
     await waitRow(lena, 'Вера', 'Передать ведение')
@@ -41,6 +43,8 @@ export async function host(cdp: Cdp, size: Size, startServer: ServerModule['star
     // До: у участника — «ведущий» и «заходил» у Лены, кнопок ведения нет
     const k = await openAs(cdp, size, server, room.roomId, room.key, kostya.memberId, 'Костя')
     const v = await openAs(cdp, size, server, room.roomId, room.key, vera.memberId, 'Вера')
+    await toMembers(k)
+    await toMembers(v)
     await waitRow(k, 'Лена', 'заходил ')
     await absent(k, 'Передать ведение')
     await absent(k, 'Взять ведение')

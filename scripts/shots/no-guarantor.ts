@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари без гаранта (#114, Р-36). Свой запасной сервер с подставными часами: «исход к» — сдвигом часов.
 // Комната «Сплав»: Аня — ведущая, Боря, Вера, Гена; на устройства — ссылкой для другого устройства.
@@ -39,7 +39,7 @@ export async function noGuarantor(cdp: Cdp, size: Size, startServer: ServerModul
     const roomHref = `${SITE}#/room/${room.roomId}`
     const offerHref = (id: string) => `${SITE}#/room/${room.roomId}/offer/${id}`
     const OUTCOME = 'section[aria-label="Исход"]'
-    const LIST = 'section[aria-label="Пари"]'
+    const LIST = FEED
     const FACTS = 'ul[aria-label="Условия пари"]'
     // Выбор в форме по значению: подписи «Боря» и «Вера» есть и у «Кому», и у «Гаранта»
     const pick = (device: Device, name: string, value: string) =>
@@ -59,6 +59,7 @@ export async function noGuarantor(cdp: Cdp, size: Size, startServer: ServerModul
 
     // Пари 1: Боря предлагает Вере «без гаранта» из формы — с пояснением и подтверждением
     await boryaPhone.goto(roomHref)
+    await boryaPhone.press('+ Спор')
     await boryaPhone.press('Предложить пари')
     await boryaPhone.waitText('Ваша сторона')
     await boryaPhone.fill('Условие', 'Пройдём порог без переворота')
@@ -82,10 +83,11 @@ export async function noGuarantor(cdp: Cdp, size: Size, startServer: ServerModul
     if (first.offers.length !== 1 || first.offers[0].guarantorId !== null) throw new Error('Пари без гаранта на сервере: ' + JSON.stringify(first.offers))
     const agree = first.offers[0].id
 
-    // Вера видит в списке «Гарант: нет — спор решит суд» и принимает с подтверждением
+    // Вера видит пари в ленте комнаты (#169) и принимает с подтверждением; что гаранта нет — на экране пари
     await veraPhone.goto(roomHref)
-    await veraPhone.waitIn(LIST, 'Гарант: нет — спор решит суд')
+    await veraPhone.waitIn(LIST, 'Пари · Боря →')
     await veraPhone.goto(offerHref(agree))
+    await veraPhone.waitIn('.event-main', 'нет — спор решит суд')
     await veraPhone.press('Принять')
     await veraPhone.waitIn('.modal', 'Гаранта нет: отметите одинаково — окончательно сразу, разойдётесь — решит суд.')
     await veraPhone.shot('134a-prinyat-bez-garanta')
@@ -144,8 +146,9 @@ export async function noGuarantor(cdp: Cdp, size: Size, startServer: ServerModul
 
     // Гена — в суде: в списке «вы в суде» и почему суд, на пари — голос
     await genaPhone.goto(roomHref)
-    await genaPhone.waitIn(LIST, 'ждёт суда — стороны разошлись')
-    await genaPhone.waitIn(LIST, 'вы в суде')
+    await genaPhone.waitIn(LIST, 'Пари · Боря → Вера · ждёт суда')
+    await genaPhone.waitIn(LIST, 'вы в суде — ваш голос')
+    await genaPhone.waitIn(LIST, 'Голосовать')
     await noScroll(genaPhone, 'Список пари: суд без гаранта')
     await genaPhone.shot('139-spisok-vy-v-sude')
     await genaPhone.goto(offerHref(split))

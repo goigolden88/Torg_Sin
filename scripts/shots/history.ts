@@ -1,11 +1,11 @@
-import { api, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «История» (#72). Свой запасной сервер с подставными часами: «исход к» — сдвигом часов. Комната «Поход
-// на Ладогу»: Аня — ведущая, Боря, Вера, Гена (выдуманные). Сначала пусто: строки «История» в комнате
+// на Ладогу»: Аня — ведущая, Боря, Вера, Гена (выдуманные). Сначала пусто: числа у вкладки «История»
 // нет, экран — «Прошедших событий, пари, лотов и выборов пока нет». Потом: пари 1 Аня — Боря, прав Боря (Аня −300 ₽);
 // пари 2 Вера — Аня, права Аня (+900 ₽) — окончательно сразу; пари 3 Вера → Боря отозвано (Аня не
 // участвовала); событие Бори отменено им самим; событие Веры с её ставкой — идёт; пари 4 Аня — Гена —
-// решает гарант (не прошедшее). В комнате — «История · 4», прошедшего в «Событиях» и «Пари» нет;
+// решает гарант (не прошедшее). В комнате — 4 у вкладки «История», прошедшее — внизу ленты (#169);
 // «История» — итоги и список, «С моим участием»; из «Истории» — пари, «Назад» — снова «История»
 export async function history(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`История, ${size.width} px`)
@@ -31,8 +31,7 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     const roomHref = `${SITE}#/room/${room.roomId}`
     const historyHref = `${roomHref}/history`
     const MAIN = '.detail'
-    const EVENTS = 'section[aria-label="События"]'
-    const OFFERS = 'section[aria-label="Пари"]'
+    const GOING = '.feed-card:not(.is-final)'
     const noScroll = async (where: string) => {
       const scroll = await host.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
       if (scroll > 0) throw new Error(`${where} на ${size.width} px: прокрутка вбок ${scroll} px`)
@@ -40,7 +39,7 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     // Нажимаемое на экране — не ниже 44 px
     const tall = async (where: string) => {
       const low = await host.eval<number>(
-        `[...document.querySelectorAll('.history a, .history label, .history-link')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
+        `[...document.querySelectorAll('.history a, .history label, .room-tab')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: нажимаемого ниже 44 px — ${low}`)
     }
@@ -57,9 +56,9 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await host.press('Открыть комнату здесь')
     await host.waitText('Участники')
 
-    // Пусто: строки «История» нет, экран — «пока нет»
-    await host.waitText('Пари пока нет')
-    await absent(MAIN, 'История ·', 'Комната без прошедшего')
+    // Пусто: у вкладки «История» числа нет, экран — «пока нет»
+    await host.waitText('Споров пока нет')
+    if (await host.eval<boolean>(`!!document.querySelector(${JSON.stringify(HISTORY_COUNT)})`)) throw new Error('Комната без прошедшего: у «Истории» число')
     await host.goto(historyHref)
     await host.waitIn(MAIN, 'Прошедших событий, пари, лотов и выборов пока нет')
     await noScroll('История: пусто')
@@ -102,24 +101,22 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await mark(guarded, room.key, 'author')
     await mark(guarded, gena.key, 'taker') // разошлись — решает гарант Боря
 
-    // Комната: «История · 4», прошедшего в списках нет, идущее — на месте
+    // Комната (#169): у вкладки «История» — 4; идущее — в ленте сверху, прошедшее — окончательными карточками внизу
     await host.goto(roomHref)
-    await host.waitText('История · 4')
-    await host.waitIn(EVENTS, 'Комары не дадут уснуть')
-    await host.waitIn(OFFERS, 'Уха будет готова к восьми')
-    for (const [selector, text] of [
-      [EVENTS, 'Палатки поставим до темноты'],
-      [OFFERS, 'Дойдём до маяка за день'],
-      [OFFERS, 'На озере будет шторм'],
-      [OFFERS, 'Боря первым увидит нерпу'],
-    ])
-      await absent(selector, text, 'Комната с прошедшим')
-    await noScroll('Комната со строкой «История»')
-    await tall('Комната со строкой «История»')
+    await host.waitIn(HISTORY_COUNT, '4')
+    await host.waitIn(GOING, 'Комары не дадут уснуть')
+    await host.waitIn(FEED, 'Уха будет готова к восьми')
+    const going = await host.eval<string>(`[...document.querySelectorAll(${JSON.stringify(GOING)})].map((c) => c.innerText).join('\\n')`)
+    for (const text of ['Палатки поставим до темноты', 'Дойдём до маяка за день', 'На озере будет шторм', 'Боря первым увидит нерпу'])
+      if (going.includes(text)) throw new Error(`Комната с прошедшим на ${size.width} px: «${text}» — среди идущих`)
+    const finals = await host.eval<number>(`document.querySelectorAll('.feed-card.is-final').length`)
+    if (finals !== 4) throw new Error(`Комната с прошедшим на ${size.width} px: окончательных в ленте — ${finals}`)
+    await noScroll('Комната с вкладкой «История»')
+    await tall('Комната с вкладкой «История»')
     await host.shot('121-komnata-istoriya')
 
     // «История»: итоги по убыванию, прошедшее новое сверху с исходом и моим результатом
-    await host.press('История · 4')
+    await host.press('История')
     await host.waitIn(MAIN, 'Итоги')
     for (const text of [
       'Аня',

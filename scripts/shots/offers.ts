@@ -1,4 +1,4 @@
-import { api, chatCall, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари (#52). Свой запасной сервер; комната «Дача 2026»: Аня — ведущая, Боря, Вера; на устройства —
 // ссылкой для другого устройства. Пусто → Аня предлагает Боре «3 к 1, 300 ₽» (ведущая — сторона:
@@ -38,7 +38,7 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     const boryaPhone = await open('Боря', borya.key)
     const roomHref = `${SITE}#/room/${room.roomId}`
     const offerHref = (id: string) => `${SITE}#/room/${room.roomId}/offer/${id}`
-    const LIST = 'section[aria-label="Пари"]'
+    const LIST = FEED
     // Выбор в форме по номеру участника: подписи «Боря» и «Вера» есть и у «Кому», и у «Гаранта»
     const pick = (device: Device, name: string, value: string) =>
       device.eval(`document.querySelector('input[name="${name}"][value="${value}"]').click()`)
@@ -48,24 +48,25 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
       const scroll = await device.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
       if (scroll > 0) throw new Error(`${where} на ${size.width} px: прокрутка вбок ${scroll} px`)
     }
-    // От 1280 px — пари и список пари комнаты рядом; уже — одно под другим
+    // От 1280 px — «лента + открытое» (#169): лента комнаты слева от пари; уже — ленты рядом нет
     const columns = async (device: Device, where: string) => {
-      const c = await device.eval<{ main: { right: number; bottom: number }; side: { left: number; top: number } }>(`(() => {
-        const r = (el) => {
-          const b = el.getBoundingClientRect()
-          return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }
+      const c = await device.eval<{ feed: { right: number } | null; open: { left: number } }>(`(() => {
+        const feed = document.querySelector('.room-split-feed')
+        return {
+          feed: feed && feed.offsetParent !== null ? { right: feed.getBoundingClientRect().right } : null,
+          open: { left: document.querySelector('.room-split-open').getBoundingClientRect().left },
         }
-        return { main: r(document.querySelector('.offer .event-main')), side: r(document.querySelector('.offer .event-side')) }
       })()`)
-      const beside = c.side.left >= c.main.right - 1
-      if (size.width >= 1280 ? !beside : c.side.top < c.main.bottom - 1) throw new Error(`${where} на ${size.width} px: колонки ${JSON.stringify(c)}`)
+      const beside = !!c.feed && c.feed.right <= c.open.left + 1
+      if (size.width >= 1280 ? !beside : !!c.feed) throw new Error(`${where} на ${size.width} px: раскладка ${JSON.stringify(c)}`)
     }
 
     await host.goto(roomHref)
-    await host.waitText('Пари пока нет')
+    await host.waitText('Споров пока нет')
     await host.shot('43-pari-net')
 
     // Адресное пари: Аня → Боря, «сбудется», 3 к 1, 300 ₽; ведущая — сторона, гарант — Вера
+    await host.press('+ Спор')
     await host.press('Предложить пари')
     await host.waitText('Ваша сторона')
     await host.fill('Условие', 'Боря подтянется 20 раз до конца месяца')
@@ -95,8 +96,8 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     // Боря видит пари в комнате — с суммами обеих сторон, принимает с подтверждением
     await boryaPhone.goto(roomHref)
     await boryaPhone.waitIn(LIST, 'Аня ставит 300 ₽ на „сбудется“, соперник — 100 ₽ (кэф 3 к 1), банк 400 ₽')
-    await boryaPhone.waitIn(LIST, 'кому — Боря (вы)')
-    await boryaPhone.waitIn(LIST, 'открыто — приём до')
+    await boryaPhone.waitIn(LIST, 'Пари · Аня → вам · приём до')
+    await boryaPhone.waitIn(LIST, 'Принять 100 ₽')
     await boryaPhone.shot('46-spisok-pari')
     await boryaPhone.press('Боря подтянется 20 раз до конца месяца')
     await boryaPhone.waitText('Принять')
@@ -174,10 +175,10 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     await confirmTwice(host, 'Автор отозвал пари')
     await host.shot('53a-otozvano')
 
-    // Список: открытые и принятые; отозванное и закрытое встречным — в «Истории» (#72)
+    // Лента (#169): открытые и принятые; отозванное и закрытое встречным — окончательные, внизу и в «Истории» (#72)
     await host.goto(roomHref)
-    await host.waitIn(LIST, 'Открытые и принятые')
-    await host.waitText('История · 2')
+    await host.waitIn(LIST, 'Пари · итог')
+    await host.waitIn(HISTORY_COUNT, '2')
     await noScroll(host, 'Комната с пари')
     await host.shot('54-spisok-pari-vse')
     // Двойные нажатия не дали лишних пари: четыре — два через экран, два через сервер, встречное

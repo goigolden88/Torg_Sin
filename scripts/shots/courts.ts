@@ -139,7 +139,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
       await j.press('✕')
     }
     await j.press('Сплав')
-    await j.waitIn('section[aria-label="События"]', 'вы в суде')
+    await j.waitIn('.feed-card.is-waiting', 'вы в суде — ваш голос')
+    await j.waitIn('.feed-card.is-waiting', 'Голосовать')
     await j.shot('84-komnata-vy-v-sude')
     await j.goto(eventHref)
     await j.waitText('Вы в суде: голос до')

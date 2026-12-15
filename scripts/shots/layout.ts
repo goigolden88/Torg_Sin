@@ -21,6 +21,8 @@ export async function layout(cdp: Cdp, size: Size, server: RoomsServer) {
     await host.press('Создать')
     await host.waitText('Участники')
   }
+  await host.press('Участники') // приглашение и заявки — во вкладке «Участники» (#169)
+  await host.waitText('Ссылка для другого устройства')
   await host.press('Пригласить')
   await host.waitText('Отправьте ссылку друзьям')
   const invite = await host.value('input[aria-label="Ссылка-приглашение"]')
@@ -36,6 +38,8 @@ export async function layout(cdp: Cdp, size: Size, server: RoomsServer) {
   await friend.waitText('Участники')
   await host.reload()
   await host.waitText('Боря')
+  await host.press('Споры') // из вкладки «Участники» — на ленту: адрес комнаты, как у пункта меню
+  await host.waitText('Споров пока нет')
   const roomHash = await host.eval<string>('location.hash')
 
   // Что видно: меню, его комнаты (порядок, открытая), шапка, список комнат рядом

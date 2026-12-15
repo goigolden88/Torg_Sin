@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари «Торг до …» (#117, Р-37). Свой запасной сервер с подставными часами: конец торга — сдвигом часов.
 // Комната «Регата»: Аня — ведущая (гарант по умолчанию), Боря, Вера, Гена; на устройства — ссылкой для
@@ -42,7 +42,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     const genaPhone = await open('Гена', gena.key)
     const roomHref = `${SITE}#/room/${room.roomId}`
     const offerHref = (id: string) => `${SITE}#/room/${room.roomId}/offer/${id}`
-    const LIST = 'section[aria-label="Пари"]'
+    const LIST = FEED
     const FACTS = 'ul[aria-label="Условия пари"]'
     const BIDDING = 'section[aria-label="Торг"]'
     const BID_FORM = 'form[aria-label="Ваше встречное"]'
@@ -62,6 +62,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // Торг 1: Боря заводит торг из формы — режим, старт, шаг подставлен, «торг закончится не позже …»
     await boryaPhone.goto(roomHref)
+    await boryaPhone.press('+ Спор')
     await boryaPhone.press('Предложить пари')
     await boryaPhone.waitText('Как примут')
     await boryaPhone.fill('Условие', 'Наша лодка первой обогнёт буёк')
@@ -131,7 +132,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     await noScroll(genaPhone, 'Торг у участника')
     await genaPhone.shot('146-torg-uchastnik')
     await genaPhone.goto(roomHref)
-    await genaPhone.waitIn(LIST, 'вас перебили')
+    await genaPhone.waitIn(LIST, 'ваше встречное — вас перебили')
     await genaPhone.waitIn(LIST, 'лучшее встречное — Вера, 10 000 ₽ (кэф 1 к 33)')
     await noScroll(genaPhone, 'Список пари с торгом')
     await genaPhone.shot('147-torg-spisok')

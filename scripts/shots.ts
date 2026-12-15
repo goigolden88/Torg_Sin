@@ -49,6 +49,7 @@ import { close } from './shots/close.ts'
 import { courts } from './shots/courts.ts'
 import { crash } from './shots/crash.ts'
 import { eventWidth } from './shots/event-width.ts'
+import { feed } from './shots/feed.ts'
 import { history } from './shots/history.ts'
 import { host } from './shots/host.ts'
 import { known } from './shots/known.ts'
@@ -220,6 +221,11 @@ const SCENARIOS: Scenario[] = [
     about: 'вход: комната, приглашение, заявки, события и ставки, ссылка для другого устройства, нет связи (01–20, 12a–12n)',
     perSize: (c, size) => scenario(c.cdp, size, c.server, c.startServer),
   },
+  {
+    name: 'feed',
+    about: 'лента комнаты: все споры, «ждут вас» сверху, числа с основанием, фильтры, «+ Спор», «Участники», «Нет» с карточки, лента рядом со спором (F1–F6)',
+    perSize: (c, size) => feed(c.cdp, size, c.startServer),
+  },
   { name: 'outcomes', about: 'исход события: предложение, возражение, решение, голосование, согласие, окончательно (24–32, 38–41)', perSize: (c, size) => outcomes(c.cdp, size, c.startServer) },
   { name: 'offers', about: 'пари: новое, принять, встречное, отозвать, список (43–54)', perSize: (c, size) => offers(c.cdp, size, c.startServer) },
   { name: 'offer-outcomes', about: 'исход пари: отметки сторон, гарант, новый гарант, окончательно (55–63)', perSize: (c, size) => offerOutcomes(c.cdp, size, c.startServer) },
@@ -234,7 +240,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'history',
-    about: '«История»: пусто, строка «История · N» в комнате, итоги и прошедшее, «С моим участием», «Назад» из пари (120–123)',
+    about: '«История»: пусто, число у вкладки «История» и прошедшее внизу ленты, итоги и прошедшее, «С моим участием», «Назад» из пари (120–123)',
     perSize: (c, size) => history(c.cdp, size, c.startServer),
   },
   { name: 'backup', about: '«Скачать копию комнаты»: кнопка, файл, сервер не отдал копию (124–126)', perSize: (c, size) => backup(c.cdp, size, c.startServer) },

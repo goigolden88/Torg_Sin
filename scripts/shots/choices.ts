@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Выбор» (#123, Р-39). Свой запасной сервер с подставными часами: фазы — сдвигом часов. Комната «Дача»:
 // Аня — ведущая, Боря, Вера, Гена (выдуманные); на устройства Ани, Веры и Гены — ссылкой для другого
@@ -41,7 +41,7 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     const veraPhone = await open('Вера', vera.key)
     const roomHref = `${SITE}#/room/${room.roomId}`
     const choiceHref = (id: string) => `${SITE}#/room/${room.roomId}/choice/${id}`
-    const LIST = 'section[aria-label="Выбор"]'
+    const LIST = FEED
     const OPTIONS = 'section[aria-label="Варианты"]'
     const RESULT = 'section[aria-label="Итог выбора"]'
     const HOW = '.offer-summary[aria-label="Как это работает"]'
@@ -67,11 +67,12 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     }
     const minuteUp = (ms: number) => Math.ceil(ms / MINUTE) * MINUTE
 
-    // Пусто: блок «Выбор» под «Лотами» с кнопкой
+    // Пусто: лента комнаты без споров (#169)
     await anyaPhone.goto(roomHref)
-    await anyaPhone.waitIn(LIST, 'Выборов пока нет')
+    await anyaPhone.waitIn(LIST, 'Споров пока нет')
 
     // Выбор 1 — из формы: вопрос, два варианта, получатель — ведущая, сроки; «как это работает»
+    await anyaPhone.press('+ Спор')
     await anyaPhone.press('Начать выбор')
     await anyaPhone.waitText('Новый выбор')
     await anyaPhone.fill('Вопрос', 'Куда едем на майские?')
@@ -107,11 +108,11 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await noScroll(veraPhone, 'Выбор: фаза вариантов')
     await veraPhone.shot('171-vybor-varianty')
 
-    // Комната: идущий выбор
+    // Комната: идущий выбор — карточкой ленты (#169)
     await veraPhone.goto(roomHref)
-    await veraPhone.waitIn(LIST, 'Предлагают варианты')
+    await veraPhone.waitIn(LIST, 'Выбор · варианты до')
     await veraPhone.waitIn(LIST, 'Куда едем на майские?')
-    await veraPhone.waitIn(LIST, '3 варианта')
+    await veraPhone.waitIn(LIST, 'вариантов: 3')
     await noScroll(veraPhone, 'Комната с выбором')
     await veraPhone.shot('172-komnata-vybor')
 

@@ -23,8 +23,12 @@ export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startS
   await host.shot('02-sozdat-komnatu')
   await host.press('Создать')
   await host.waitText('Участники')
+  await host.waitText('Споров пока нет')
   await host.shot('03-komnata-vedushchego')
 
+  // Приглашение, заявки, ссылки — во вкладке «Участники» (#169)
+  await host.press('Участники')
+  await host.waitText('Ссылка для другого устройства')
   await host.press('Пригласить')
   await host.waitText('Отправьте ссылку друзьям')
   const invite = await host.value('input[aria-label="Ссылка-приглашение"]')
@@ -98,6 +102,7 @@ export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startS
 
   // Ссылка для другого устройства: ведущий выдаёт за Борю и отвязывает его старый телефон
   await host.waitText('Боря')
+  await host.press('Участники')
   await host.press('Ссылка для другого устройства')
   await host.waitText('Для кого')
   await host.press('Боря')
@@ -167,9 +172,13 @@ export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startS
 // свои варианты с «Другое» → отменено автором → список событий
 async function events(host: Device, friend: Device, size: Size, server: RoomsServer) {
   const roomId = (await host.eval<string>('location.hash')).split('/')[2]
-  await host.waitText('Событий пока нет')
+  await host.press('Споры')
+  await host.waitText('Споров пока нет')
   await host.shot('12e-sobytiy-net')
 
+  // «+ Спор» → «Новый спор» → вид (#169)
+  await host.press('+ Спор')
+  await host.waitText('Новый спор')
   await host.press('Новое событие')
   await host.waitText('Приём ставок до')
   await host.fill('Условие', 'В субботу на даче будет дождь')
@@ -184,7 +193,7 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
   // Друг видит событие в комнате и ставит 300 ₽ на «Да»
   await friend.goto(SITE + '#/room/' + roomId)
   await friend.waitText('В субботу на даче будет дождь')
-  await friend.waitText('осталось')
+  await friend.waitText('Пул · приём до')
   await friend.press('В субботу на даче будет дождь')
   await friend.waitText('Банк пока пуст')
   await friend.press('Да')
@@ -327,11 +336,13 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
   await friend.waitText('отменено — ставки возвращены')
   await friend.shot('12m-otmeneno-avtorom')
 
-  // Список событий: открытые сверху; оба отменённых ушли в «Историю» (#72) — строка «История · 2»
+  // Лента комнаты (#169): идущие сверху; оба отменённых — окончательные, внизу, и в «Истории» (#72)
   await host.goto(SITE + '#/room/' + roomId)
-  await host.waitText('История · 2')
-  const gone = await host.eval<boolean>(`document.querySelector('section[aria-label="События"]').innerText.includes('Кто первым доплывёт до буйка')`)
-  if (gone) throw new Error('Отменённое событие осталось в «Событиях»')
+  await host.waitText('Пул · итог: отменено')
+  await host.waitIn('.room-tabs', 'История')
+  await host.waitIn('.room-tabs', '2')
+  const order = await host.eval<string[]>(`[...document.querySelectorAll('.feed-card')].map((c) => (c.classList.contains('is-final') ? 'final' : 'going'))`)
+  if (order.join(',') !== 'going,going,going,final,final') throw new Error('Порядок ленты: ' + order.join(','))
   await host.shot('12n-spisok-sobytiy')
   if (!eventHash.includes('/event/')) throw new Error('После «Завести событие» открылось не событие: ' + eventHash)
 }

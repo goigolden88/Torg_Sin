@@ -1,4 +1,5 @@
 import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { toMembers } from './members.ts'
 
 // Темп комнаты (#112, Р-35). Свой запасной сервер с подставными часами. Аня создаёт комнату «Вечер
 // споров» с экрана: темп «Свой», апелляция — 3 дня (остальное — как у обычного); в комнате — строка темпа
@@ -60,6 +61,7 @@ export async function pace(cdp: Cdp, size: Size, startServer: ServerModule['star
     await host.shot('127-sozdanie-temp-svoy')
     await host.press('Создать')
     await host.waitText('Участники')
+    await toMembers(host) // темп — во вкладке «Участники» (#169)
     await host.waitIn('.pace-line', 'Темп: свой — возражение — сутки, апелляция — 3 дня, молчание — 3 дня, суд — 3 дня')
     await host.waitIn('.pace-line', 'Изменить темп')
 
@@ -113,6 +115,7 @@ export async function pace(cdp: Cdp, size: Size, startServer: ServerModule['star
     await borya.goto(`${SITE}#/device/${roomId}/${token}?server=${encodeURIComponent(server.url)}`)
     await borya.waitText('Открыть комнату здесь')
     await borya.press('Открыть комнату здесь')
+    await toMembers(borya)
     await borya.waitIn('.pace-line', 'Темп: быстрый — возражение — 2 ч')
     const change = await borya.eval<boolean>(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Изменить темп')`)
     if (change) throw new Error('У участника — «Изменить темп»')

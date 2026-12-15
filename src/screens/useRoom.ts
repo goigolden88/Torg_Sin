@@ -71,6 +71,11 @@ export function useRoom(room: SavedRoom, onUpdate: (room: SavedRoom) => void) {
 }
 
 // Время сервера сейчас; ответа ещё не было — часы телефона (ставить без ответа сервера всё равно нельзя)
+// Часы комнаты из последнего ответа её экранов (лента рядом с открытым спором); ответа не было — null
+export function roomClock(roomId: string): Clock | null {
+  return clocks.get(roomId) ?? null
+}
+
 export function serverTime(clock: Clock | null): number {
   return clock ? clock.server + (performance.now() - clock.local) : Date.now()
 }

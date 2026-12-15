@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Лот» (#120, Р-38). Свой запасной сервер с подставными часами: конец торга — сдвигом часов. Комната
 // «Чердак»: Аня — ведущая, Боря, Вера, Гена, Дима; на устройства Бори, Веры и Гены — ссылкой для другого
@@ -43,7 +43,7 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     const genaPhone = await open('Гена', gena.key)
     const roomHref = `${SITE}#/room/${room.roomId}`
     const lotHref = (id: string) => `${SITE}#/room/${room.roomId}/lot/${id}`
-    const LIST = 'section[aria-label="Лоты"]'
+    const LIST = FEED
     const FACTS = 'ul[aria-label="Условия лота"]'
     const BIDS = 'section[aria-label="Ставки"]'
     const BID_FORM = 'form[aria-label="Ваша ставка"]'
@@ -68,11 +68,12 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
     }
 
-    // Пусто: блок «Лоты» под «Пари» с кнопкой
+    // Пусто: лента комнаты без споров (#169)
     await boryaPhone.goto(roomHref)
-    await boryaPhone.waitIn(LIST, 'Лотов пока нет')
+    await boryaPhone.waitIn(LIST, 'Споров пока нет')
 
     // Лот 1 — из формы: шаг подставлен, «торг закончится не позже …»
+    await boryaPhone.press('+ Спор')
     await boryaPhone.press('Выставить лот')
     await boryaPhone.waitText('Новый лот')
     await boryaPhone.fill('Название', 'Велосипед «Кама»')
@@ -124,8 +125,8 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
 
     // Комната: идущие лоты, «вас перебили» у Веры
     await veraPhone.goto(roomHref)
-    await veraPhone.waitIn(LIST, 'Торг идёт')
-    await veraPhone.waitIn(LIST, 'вас перебили')
+    await veraPhone.waitIn(LIST, 'Лот · торг до')
+    await veraPhone.waitIn(LIST, '— вас перебили')
     await veraPhone.waitIn(LIST, 'Лыжи с палками')
     await noScroll(veraPhone, 'Комната с лотами')
     await veraPhone.shot('162-komnata-loty')
@@ -180,7 +181,7 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     await veraPhone.waitIn(MODAL, 'лот получен, победитель должен продавцу свою ставку')
     await confirmTwice(veraPhone, 'голос: передано')
     await veraPhone.goto(roomHref)
-    await veraPhone.waitIn(LIST, 'Ждут передачи')
+    await veraPhone.waitIn(LIST, 'Лот · ждёт суда')
     await veraPhone.waitIn(LIST, 'Палатка на двоих')
     await noScroll(veraPhone, 'Комната: лот ждёт суда')
     await veraPhone.shot('165a-komnata-lot-v-sude')

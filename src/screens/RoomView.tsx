@@ -1,13 +1,17 @@
-// Открытая комната: название, валюта, участники; у ведущего — «Заявки (N)» (опрос сервера, пока
+// Открытая комната (Р-50, #169): шапка — название, «+ Спор» (NewDispute), валюта, пометки «закрыта» и
+// «выбыл»; вкладки «Споры · Расчёт · Участники · История» (RoomTabs). «Споры» (#/room/<номер>) — лента
+// всех споров с фильтрами (RoomFeed, feedParts); ведущему над ней — строка «Заявки в комнату: N».
+// «Участники» (#/room/<номер>/members) — всё управление комнатой, что раньше стояло под списками: темп,
+// заявки, «Пригласить», «Ссылка для другого устройства», участники, «Закрыть комнату», копия, «Выйти».
+// «Расчёт» и «История» — свои экраны. Дальше — как было, во вкладке «Участники».
+// У ведущего — «Заявки (N)» (опрос сервера, пока
 // комната открыта). «Пригласить» — ссылка из токена, который хранится у комнаты на устройстве:
 // сервер не спрашиваем, POST /invite сменил бы ссылку — это отдельная кнопка «Сменить ссылку»
 // с подтверждением. «Ссылка для другого устройства» — себе; ведущему — и за другого участника.
 // Состояние — с сервера раз в 5 с, пока комната открыта (useRoom); нет связи — последнее известное.
 // Под названием — строка темпа (Р-35, PaceBlock); у ведущего — «Изменить темп» с подтверждением.
-// Под участниками — «Расчёт» (SettleBlock; на очках — «Таблица очков»), «События» (EventList), под ними —
-// «Пари» (OfferList), под ними — «Лоты» (LotList, Р-38), под ними — «Выбор» (ChoiceList, Р-39); прошедшее из
-// них — в «Истории», строка «История · N» под «Выбором». На iPhone в браузере —
-// заметка про экран «Домой» (HomeScreenNote). Внизу — «Скачать копию комнаты» (BackupBlock), под ней —
+// На iPhone в браузере — над лентой заметка про экран «Домой» (HomeScreenNote). Внизу «Участников» —
+// «Скачать копию комнаты» (BackupBlock), под ней —
 // «Выйти из комнаты» (LeaveBlock, Р-40; ведущему — «Чтобы выйти, сначала передайте ведение…» со ссылкой к
 // участникам). Жизнь комнаты (Р-40, Р-41, Р-46; memberParts): у участника — «вышел» / «выбыл», ведущему —
 // «Пометить „выбыл“» / «Снять „выбыл“»; помеченному вверху — строка «Ведущий пометил вас „выбыл“…», кнопок
@@ -29,12 +33,11 @@ import { ulid } from '../rules/ulid'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, store, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
 import { BACKUP_FAILED, BACKUP_NOTE, backupFileName, backupText, deliveryWay } from './backupParts'
-import { ChoiceList } from './ChoiceList'
-import { EventList } from './EventList'
-import { historyHref, historyItems, historyLine } from './historyParts'
+import { newChoiceHref } from './choiceParts'
+import { historyHref, historyItems } from './historyParts'
 import { HomeScreenNote } from './HomeScreenNote'
 import { LinkBox, siteUrl } from './LinkBox'
-import { LotList } from './LotList'
+import { newLotHref } from './lotParts'
 import {
   CLOSE_CONFIRM,
   CLOSE_HINT,
@@ -51,6 +54,7 @@ import {
   iAmDropped,
   LEAVE_CONFIRM,
   leftAt,
+  mayStartNew,
   memberMark,
   PASS_LABEL,
   passAction,
@@ -64,16 +68,34 @@ import {
   takeState,
   type HostTimes,
 } from './memberParts'
-import { OfferList } from './OfferList'
 import { PacePicker } from './PacePicker'
 import { draftTimes, PACE_CHANGE_NOTE, paceDraft, paceInput, paceLine, type PaceDraft } from './paceParts'
-import { balanceNote, isPoints, myTotalLine, settleHref } from './settleParts'
+import { RoomFeed } from './RoomFeed'
+import { isPoints, settleHref, signedSum } from './settleParts'
 import { usePoll } from './usePoll'
 import { serverTime, useRoom, useServerNow, type Clock } from './useRoom'
 
 type Panel = 'none' | 'invite' | 'device'
 
-export function RoomView({ room, onUpdate, onLeft }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void; onLeft: (id: string) => void }) {
+// Вкладка комнаты: «Споры» (лента) или «Участники»; «Расчёт» и «История» — свои экраны
+export type RoomTab = 'feed' | 'members'
+
+// Адрес вкладки «Участники»
+export function membersHref(roomId: string): string {
+  return `#/room/${roomId}/members`
+}
+
+export function RoomView({
+  room,
+  tab,
+  onUpdate,
+  onLeft,
+}: {
+  room: SavedRoom
+  tab: RoomTab
+  onUpdate: (room: SavedRoom) => void
+  onLeft: (id: string) => void
+}) {
   const [panel, setPanel] = useState<Panel>('none')
   const { sync, clock, pace, host, refresh, save, latest } = useRoom(room, onUpdate)
 
@@ -89,12 +111,17 @@ export function RoomView({ room, onUpdate, onLeft }: { room: SavedRoom; onUpdate
   const toggle = (p: Panel) => setPanel((now) => (now === p ? 'none' : p))
 
   return (
-    <div className="card room">
+    <div className={'card room' + (tab === 'feed' ? ' room-feed' : ' room-members')}>
       <BackLink />
-      <h2 className="room-title">{room.name}</h2>
+      <div className="room-head">
+        <h2 className="room-title">{room.name}</h2>
+        <NewDispute room={room} />
+      </div>
       <p className="hint">
         Валюта: {currencyLabel(room.currency)} · создана {formatDate(room.createdAt)}
       </p>
+      {/* Кто в комнате — строкой в шапке (в макете — значки); управление — во вкладке «Участники» */}
+      <p className="hint room-people">{room.members.map((m) => m.name + (m.id === room.hostId ? ' (ведущий)' : '')).join(' · ')}</p>
       {room.closedAt !== undefined && (
         <p className="status closed" role="status">
           {closedNote(room.closedAt)}
@@ -107,42 +134,129 @@ export function RoomView({ room, onUpdate, onLeft }: { room: SavedRoom; onUpdate
           {DROPPED_NOTE}
         </p>
       )}
-      <PaceBlock room={room} pace={pace} isHost={isHost && !closed} onChanged={refresh} />
-      <HomeScreenNote room={room} />
+      <RoomTabs room={room} tab={tab} clock={clock} />
 
-      {isHost && !closed && <Requests room={room} onAdmitted={refresh} />}
+      {tab === 'feed' ? (
+        <>
+          <HomeScreenNote room={room} />
+          {/* Ведущему — строка о заявках: сами заявки во вкладке «Участники» */}
+          {isHost && !closed && <Requests room={room} onAdmitted={refresh} brief />}
+          <RoomFeed room={room} clock={clock} />
+        </>
+      ) : (
+        <>
+          <PaceBlock room={room} pace={pace} isHost={isHost && !closed} onChanged={refresh} />
+          {isHost && !closed && <Requests room={room} onAdmitted={refresh} />}
 
-      {!closed && (
-        <div className="row">
-          <button className="button" type="button" onClick={() => toggle('invite')} aria-expanded={panel === 'invite'}>
-            Пригласить
-          </button>
-          <button className="button secondary" type="button" onClick={() => toggle('device')} aria-expanded={panel === 'device'}>
-            Ссылка для другого устройства
-          </button>
+          {!closed && (
+            <div className="row">
+              <button className="button" type="button" onClick={() => toggle('invite')} aria-expanded={panel === 'invite'}>
+                Пригласить
+              </button>
+              <button className="button secondary" type="button" onClick={() => toggle('device')} aria-expanded={panel === 'device'}>
+                Ссылка для другого устройства
+              </button>
+            </div>
+          )}
+          {panel === 'invite' && !closed && (
+            <Invite room={room} isHost={isHost} onRenewed={(invite) => save({ ...latest.current, invite })} onClose={() => setPanel('none')} />
+          )}
+          {panel === 'device' && !closed && <DevicePanel room={room} isHost={isHost} onClose={() => setPanel('none')} />}
+
+          <h3 id="members">Участники</h3>
+          <ul className="members">
+            {room.members.map((m) => (
+              <Member key={m.id} room={room} member={m} host={host} now={serverTime(clock)} onChanged={refresh} />
+            ))}
+          </ul>
+          {isHost && <CloseBlock room={room} closed={closed} onChanged={refresh} />}
+          <BackupBlock room={room} />
+          {!closed && <LeaveBlock room={room} isHost={isHost} onLeft={onLeft} />}
+        </>
+      )}
+    </div>
+  )
+}
+
+// Вкладки «Споры · Расчёт · Участники · История» (Р-50): на телефоне — полосой внизу экрана, на
+// компьютере — строкой под названием (styles.css). У «Расчёта» — ваш итог со знаком, у «Истории» — сколько
+// прошедшего; в комнате на очки — «Очки»
+function RoomTabs({ room, tab, clock }: { room: SavedRoom; tab: RoomTab; clock: Clock | null }) {
+  const events = savedEvents(room)
+  const offers = savedOffers(room)
+  const lots = savedLots(room)
+  const choices = savedChoices(room)
+  const now = useServerNow(clock, false)
+  const past = historyItems(room, events, offers, now, lots, choices).length
+  const settlement = savedSettlement(room)
+  const balance = settlement?.members.find((m) => m.memberId === room.memberId)?.balance ?? 0
+  const points = isPoints(room.currency)
+  return (
+    <nav className="room-tabs" aria-label="Разделы комнаты">
+      <a className="room-tab" href={'#/room/' + room.id} aria-current={tab === 'feed' ? 'page' : undefined}>
+        Споры
+      </a>
+      <a className="room-tab" href={settleHref(room.id)}>
+        {points ? 'Очки' : 'Расчёт'}
+        {settlement && !points && balance !== 0 && <span className={'room-tab-note ' + (balance < 0 ? 'loss' : 'win')}>{signedSum(balance, room.currency)}</span>}
+      </a>
+      <a className="room-tab" href={membersHref(room.id)} aria-current={tab === 'members' ? 'page' : undefined}>
+        Участники
+      </a>
+      <a className="room-tab" href={historyHref(room.id)}>
+        История
+        {past > 0 && <span className="room-tab-note">{past}</span>}
+      </a>
+    </nav>
+  )
+}
+
+// «+ Спор» (Р-50): на телефоне — кнопкой поверх ленты, на компьютере — в шапке комнаты; открывает «Новый
+// спор» — пока выбор вида, дальше — нынешние формы видов. Помеченному «выбыл» (Р-41) и в закрытой комнате
+// (Р-43) кнопки нет. Esc и нажатие мимо окна закрывают
+function NewDispute({ room }: { room: SavedRoom }) {
+  const [open, setOpen] = useState(false)
+  useEscape(
+    useCallback(() => setOpen(false), []),
+    open,
+  )
+  if (!mayStartNew(room)) return null
+  const kinds = [
+    { href: `#/room/${room.id}/event/new`, label: 'Новое событие', about: 'Пул: все ставят на исходы, банк делят угадавшие' },
+    { href: `#/room/${room.id}/offer/new`, label: 'Предложить пари', about: 'Один на один, любой кэф; можно торгом' },
+    { href: newLotHref(room.id), label: 'Выставить лот', about: 'Торг: кто даст больше к концу' },
+    { href: newChoiceHref(room.id), label: 'Начать выбор', about: 'Вклады в варианты — побеждает большая сумма' },
+  ]
+  return (
+    <>
+      <div className="new-dispute-dock">
+        <button className="button new-dispute" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
+          + Спор
+        </button>
+      </div>
+      {open && (
+        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+          <div className="modal new-dispute-modal" role="dialog" aria-modal="true" aria-label="Новый спор" onClick={(e) => e.stopPropagation()}>
+            <p className="modal-question">Новый спор</p>
+            <ul className="kind-list">
+              {kinds.map((k) => (
+                <li key={k.href}>
+                  <a className="kind-link" href={k.href}>
+                    <span className="kind-name">{k.label}</span>
+                    <span className="hint">{k.about}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <div className="row">
+              <button className="button secondary" type="button" onClick={() => setOpen(false)}>
+                Отмена
+              </button>
+            </div>
+          </div>
         </div>
       )}
-      {panel === 'invite' && !closed && (
-        <Invite room={room} isHost={isHost} onRenewed={(invite) => save({ ...latest.current, invite })} onClose={() => setPanel('none')} />
-      )}
-      {panel === 'device' && !closed && <DevicePanel room={room} isHost={isHost} onClose={() => setPanel('none')} />}
-
-      <h3 id="members">Участники</h3>
-      <ul className="members">
-        {room.members.map((m) => (
-          <Member key={m.id} room={room} member={m} host={host} now={serverTime(clock)} onChanged={refresh} />
-        ))}
-      </ul>
-      <SettleBlock room={room} />
-      <EventList room={room} clock={clock} />
-      <OfferList room={room} clock={clock} />
-      <LotList room={room} clock={clock} />
-      <ChoiceList room={room} clock={clock} />
-      <HistoryLink room={room} clock={clock} />
-      {isHost && <CloseBlock room={room} closed={closed} onChanged={refresh} />}
-      <BackupBlock room={room} />
-      {!closed && <LeaveBlock room={room} isHost={isHost} onLeft={onLeft} />}
-    </div>
+    </>
   )
 }
 
@@ -371,8 +485,8 @@ function LeaveBlock({ room, isHost, onLeft }: { room: SavedRoom; isHost: boolean
     }
   }
 
-  // Ведущему — ссылка к списку участников, где «Передать ведение» (Р-42): адрес — та же комната, экран
-  // прокручивается к «Участникам»
+  // Ведущему — ссылка к списку участников, где «Передать ведение» (Р-42): адрес — вкладка «Участники», экран
+  // прокручивается к списку
   if (isHost) {
     const toMembers = (e: MouseEvent) => {
       e.preventDefault()
@@ -382,7 +496,7 @@ function LeaveBlock({ room, isHost, onLeft }: { room: SavedRoom; isHost: boolean
       <section className="leave" aria-label="Выйти из комнаты">
         <p className="hint">
           {HOST_LEAVE.before}
-          <a href={'#/room/' + room.id} onClick={toMembers}>
+          <a href={membersHref(room.id)} onClick={toMembers}>
             {HOST_LEAVE.link}
           </a>
           {HOST_LEAVE.after}
@@ -561,46 +675,11 @@ async function giveFile(file: File): Promise<boolean> {
   return true
 }
 
-// Под «Выбором» — «История · 12»: сколько прошедшего ушло из списков (всё, без пропусков); ноль — строки нет
-function HistoryLink({ room, clock }: { room: SavedRoom; clock: Clock | null }) {
-  const events = savedEvents(room)
-  const offers = savedOffers(room)
-  const lots = savedLots(room)
-  const choices = savedChoices(room)
-  const now = useServerNow(clock, events.length + offers.length + lots.length + choices.length > 0)
-  const line = historyLine(historyItems(room, events, offers, now, lots, choices).length)
-  if (!line) return null
-  return (
-    <a className="event-item history-link" href={historyHref(room.id)}>
-      <span className="event-name">{line}</span>
-      <span className="hint">Прошедшие события, пари, лоты и выборы, итоги участников →</span>
-    </a>
-  )
-}
-
-// «Расчёт» (в комнате на очки — «Таблица очков») со своей строкой; нажатие — экран расчёта. Сервер без
-// свода (до этапа 5) — блока нет
-function SettleBlock({ room }: { room: SavedRoom }) {
-  const settlement = savedSettlement(room)
-  if (!settlement) return null
-  const title = isPoints(room.currency) ? 'Таблица очков' : 'Расчёт'
-  const note = balanceNote(settlement, room.memberId, room.currency)
-  return (
-    <section className="settle-block" aria-label={title}>
-      <h3>{title}</h3>
-      <a className="event-item" href={settleHref(room.id)}>
-        <span className="event-name">{myTotalLine(settlement, room.memberId, room.currency)}</span>
-        {note && <span className={note.startsWith('вы должны') ? 'loss' : 'win'}>{note[0].toUpperCase() + note.slice(1)}</span>}
-        <span className="hint">{isPoints(room.currency) ? 'Открыть таблицу →' : 'Кто кому, переводы, все участники →'}</span>
-      </a>
-    </section>
-  )
-}
-
 type JoinRequest = JoinRequestsResponse['requests'][number]
 
-// Заявки по ссылке — ведущему: опрос, пока комната открыта; нет заявок — блока нет
-function Requests({ room, onAdmitted }: { room: SavedRoom; onAdmitted: () => Promise<void> }) {
+// Заявки по ссылке — ведущему: опрос, пока комната открыта; нет заявок — блока нет. brief — во вкладке
+// «Споры»: одна строка «Заявки в комнату: N» со ссылкой на «Участники», где «Впустить» и «Отклонить»
+function Requests({ room, onAdmitted, brief = false }: { room: SavedRoom; onAdmitted: () => Promise<void>; brief?: boolean }) {
   const [requests, setRequests] = useState<JoinRequest[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -638,6 +717,13 @@ function Requests({ room, onAdmitted }: { room: SavedRoom; onAdmitted: () => Pro
   }
 
   if (requests.length === 0) return error ? <p className="error">{error}</p> : null
+  if (brief) {
+    return (
+      <p className="requests-brief" role="status">
+        Заявки в комнату: {requests.length} — <a href={membersHref(room.id)}>впустить или отклонить в «Участниках»</a>
+      </p>
+    )
+  }
   return (
     <section className="requests" aria-label="Заявки">
       <h3>Заявки ({requests.length})</h3>

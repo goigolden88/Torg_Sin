@@ -18,6 +18,16 @@ export async function openAs(cdp: Cdp, size: Size, server: RoomsServer, roomId: 
   return device
 }
 
+// Вкладка «Участники» (#169): список, заявки, ссылки, «Закрыть комнату», копия и «Выйти» — там
+export async function toMembers(device: Device): Promise<void> {
+  await device.press('Участники')
+  for (let i = 0; i < 100; i++) {
+    if (await device.eval<boolean>(`!!document.querySelector('.room-members .members')`)) return
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error(`${device.name}: не открылась вкладка «Участники»`)
+}
+
 // Нажать кнопку text в строке участника name (у ведущего кнопки «Пометить „выбыл“» у всех — нужна своя)
 export async function pressAt(device: Device, name: string, text: string): Promise<void> {
   const done = await device.eval<boolean>(`(() => {
@@ -81,15 +91,16 @@ export async function members(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // До: у ведущей — кнопки «Пометить „выбыл“» у каждого, у себя — подпись вместо «Выйти»
     const host = await openAs(cdp, size, server, room.roomId, room.key, '', 'ведущая')
+    await toMembers(host)
     await host.waitText('Пометить „выбыл“')
     await host.waitText('Чтобы выйти, сначала передайте ведение')
     await absent(host, 'Выйти из комнаты')
     await host.shot('180-uchastniki-do')
 
-    // До: комната Веры — всё как у всех
+    // До: комната Веры — всё как у всех: «+ Спор» и «Да / Нет» на карточке пула
     const v = await openAs(cdp, size, server, room.roomId, room.key, vera.memberId, 'Вера')
-    await v.waitText('Новое событие')
-    await v.waitText('Предложить пари')
+    await v.waitText('+ Спор')
+    await v.waitIn('.feed-actions', 'Нет')
     await absent(v, DROPPED)
     await v.shot('181-komnata-do-vybyl')
 
@@ -103,10 +114,8 @@ export async function members(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // После: у Веры строка вверху, кнопок нового нет; на событии — строка вместо формы ставки
     await v.waitText(DROPPED)
-    await absent(v, 'Новое событие')
-    await absent(v, 'Предложить пари')
-    await absent(v, 'Выставить лот')
-    await absent(v, 'Начать выбор')
+    await absent(v, '+ Спор')
+    if (await v.eval<boolean>(`!!document.querySelector('.feed-actions')`)) throw new Error('У «выбыл» на карточках остались кнопки')
     await v.shot('183-komnata-vybyl')
     await v.press('Шашлык будет готов к шести')
     await v.waitText(DROPPED)
@@ -115,6 +124,7 @@ export async function members(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // Костя хочет выйти — подтверждение; у него ставка на открытом событии — отказ сервера как есть
     const k = await openAs(cdp, size, server, room.roomId, room.key, kostya.memberId, 'Костя')
+    await toMembers(k)
     await k.press('Выйти из комнаты')
     await k.waitText('Ваши непринятые пари будут отозваны')
     await k.shot('185-vyjti-podtverzhdenie')
@@ -125,6 +135,7 @@ export async function members(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // Гоша выходит — комнаты у него больше нет
     const g = await openAs(cdp, size, server, room.roomId, room.key, gosha.memberId, 'Гоша')
+    await toMembers(g)
     await g.press('Выйти из комнаты')
     await g.press('Да, выйти')
     await g.waitText('Комнат пока нет')

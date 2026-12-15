@@ -27,18 +27,19 @@ export function eventHref(roomId: string, eventId: string): string {
 
 // Пометка-предупреждение (Р-26): у предмета спора есть ставка — «⚑ Аня — предмет спора — ставит на себя:
 // 300 ₽ на „Да“»; у старого события ставка на «Нет» — «ставка против себя: 300 ₽ на „Нет“». Ставки нет — ничего
-export function SubjectFlag({ room, event }: { room: SavedRoom; event: EventView }) {
+export function subjectFlagText(room: SavedRoom, event: EventView): string | null {
   const s = subjectStake(event)
   if (!s || event.subjectId === null) return null
   const name = nameOf(room, event.subjectId) + (event.subjectId === room.memberId ? ' (вы)' : '')
   // Без рода: участница видит про себя то же, что участник
   const list = s.stakes.map((x) => `${money(x.amount, room.currency)} на „${x.title}“`).join(', ')
   const text = (s.against ? 'ставка против себя: ' : 'ставит на себя: ') + list
-  return (
-    <span className="subject-flag">
-      ⚑ {name} — предмет спора — {text}
-    </span>
-  )
+  return `⚑ ${name} — предмет спора — ${text}`
+}
+
+export function SubjectFlag({ room, event }: { room: SavedRoom; event: EventView }) {
+  const text = subjectFlagText(room, event)
+  return text === null ? null : <span className="subject-flag">{text}</span>
 }
 
 // Статус — на время сервера now (eventStatus): приём закрывается в срок и между опросами, а

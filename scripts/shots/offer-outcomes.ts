@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Исход пари (#53). Свой запасной сервер с подставными часами: «исход к», 3 дня молчания и 7 дней до
 // «окончательно» — сдвигом часов. Комната «Байдарки»: Аня — ведущая, Боря, Вера, Гена; на устройства —
@@ -43,7 +43,7 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     const genaPhone = await open('Гена', gena.key)
     const offerHref = (id: string) => `${SITE}#/room/${room.roomId}/offer/${id}`
     const OUTCOME = 'section[aria-label="Исход"]'
-    const LIST = 'section[aria-label="Пари"]'
+    const LIST = FEED
     const ACTIONS = ['Прав автор', 'Прав соперник', 'Отказаться', 'Назвать гарантом']
     const actions = (device: Device) =>
       device.eval<string[]>(
@@ -60,17 +60,22 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: кнопок исхода ниже 44 px — ${low}`)
     }
-    // От 1280 px — пари и список пари рядом; уже — одно под другим
+    // От 1280 px — «лента + открытое» (#169): слева лента комнаты, пари — справа; уже — пари и список пари одно под другим
     const columns = async (device: Device, where: string) => {
-      const c = await device.eval<{ main: { right: number; bottom: number }; side: { left: number; top: number } }>(`(() => {
+      const c = await device.eval<{ main: { left: number; bottom: number }; side: { top: number }; feed: { right: number } | null }>(`(() => {
         const r = (el) => {
           const b = el.getBoundingClientRect()
           return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }
         }
-        return { main: r(document.querySelector('.offer .event-main')), side: r(document.querySelector('.offer .event-side')) }
+        const feed = document.querySelector('.room-split-feed')
+        return {
+          main: r(document.querySelector('.offer .event-main')),
+          side: r(document.querySelector('.offer .event-side')),
+          feed: feed && feed.offsetParent !== null ? r(feed) : null,
+        }
       })()`)
-      const beside = c.side.left >= c.main.right - 1
-      if (size.width >= 1280 ? !beside : c.side.top < c.main.bottom - 1) throw new Error(`${where} на ${size.width} px: колонки ${JSON.stringify(c)}`)
+      const bad = size.width >= 1280 ? !c.feed || c.feed.right > c.main.left + 1 : !!c.feed || c.side.top < c.main.bottom - 1
+      if (bad) throw new Error(`${where} на ${size.width} px: колонки ${JSON.stringify(c)}`)
     }
     const check = async (device: Device, where: string) => {
       await noScroll(device, where)
@@ -217,11 +222,13 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     await api(server, `${rooms}/offers/${wait.id}/accept`, gena.key, {})
     await sleep(2500)
     await host.goto(`${SITE}#/room/${room.roomId}`)
-    // Окончательные пари 1 и 2 — в «Истории» (#72), в списке их нет
-    await host.waitText('История · 2')
+    // Окончательные пари 1 и 2 — в «Истории» (#72) и внизу ленты (#169)
+    await host.waitIn(HISTORY_COUNT, '2')
     // Гена не решил за 3 дня, стороны 3 дня не назвали другого — суд сам (Р-31); судит Боря
-    await host.waitIn(LIST, 'ждёт суда — 3 дня без общего гаранта')
-    await host.waitIn(LIST, 'принято — ждём отметок сторон')
+    await host.waitIn(LIST, '· ждёт суда')
+    await host.waitIn(LIST, '· принято — ждём отметок')
+    const finals = await host.eval<number>(`document.querySelectorAll('.feed-card.is-final').length`)
+    if (finals !== 2) throw new Error('Окончательных в ленте: ' + finals)
     await noScroll(host, 'Список пари с исходами')
     await host.shot('62-spisok-iskhody')
     await host.goto(offerHref(split))
