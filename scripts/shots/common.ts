@@ -425,6 +425,20 @@ export async function pickSide(device: Device, title: string): Promise<void> {
   }
 }
 
+// Билет внизу экрана спора (#170, #171) виден без прокрутки: на телефоне прижат к низу экрана, на компьютере —
+// у низа окна или в потоке, если спор короче окна
+export async function ticketInView(device: Device, where: string): Promise<void> {
+  const box = await device.eval<{ top: number; bottom: number; screen: number } | null>(`(() => {
+    scrollTo(0, 0)
+    const t = document.querySelector('form.ticket')
+    if (!t) return null
+    const r = t.getBoundingClientRect()
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), screen: innerHeight }
+  })()`)
+  if (!box) throw new Error(`${device.name}: ${where} — нет билета внизу экрана`)
+  if (box.top < 0 || box.bottom > box.screen + 1) throw new Error(`${device.name}: ${where} — билет не виден без прокрутки ${JSON.stringify(box)}`)
+}
+
 // Подтвердить ставку в окне; двойное нажатие — ставка должна быть одна (Р-13)
 export async function confirmBet(device: Device): Promise<void> {
   await device.eval(`(() => {
