@@ -408,6 +408,23 @@ export async function api<T>(server: RoomsServer, path: string, key: string, bod
   return json
 }
 
+// Выбрать исход в билете ставки (#170) по названию: у исхода в билете ещё и коэффициент («Нет · 1,67»), а
+// чипы фильтра ставок («Нет 1») тоже начинаются с названия — press по тексту тут неоднозначен
+export async function pickSide(device: Device, title: string): Promise<void> {
+  const started = Date.now()
+  for (;;) {
+    const done = await device.eval<boolean>(`(() => {
+      const side = [...document.querySelectorAll('.ticket-side')].find((l) => l.querySelector('.ticket-side-title')?.innerText.trim() === ${JSON.stringify(title)})
+      if (!side) return false
+      side.click()
+      return side.querySelector('input').checked
+    })()`)
+    if (done) return
+    if (Date.now() - started > TIMEOUT) throw new Error(`${device.name}: нет исхода «${title}» в билете ставки`)
+    await sleep(200)
+  }
+}
+
 // Подтвердить ставку в окне; двойное нажатие — ставка должна быть одна (Р-13)
 export async function confirmBet(device: Device): Promise<void> {
   await device.eval(`(() => {

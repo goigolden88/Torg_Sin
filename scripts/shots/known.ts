@@ -82,6 +82,8 @@ export async function known(cdp: Cdp, size: Size, startServer: ServerModule['sta
     // Автор (Боря): приём идёт — «Исход уже известен»
     const boryaPhone = await open('Боря', borya.key)
     await boryaPhone.goto(eventHref)
+    // Пока приём идёт, на экране — вкладка «Ставки»; исход — во вкладке «Исход» (#170)
+    await boryaPhone.press('Исход')
     await boryaPhone.waitIn(OUTCOME, 'Стал известен раньше — предложите его сейчас')
     await check(boryaPhone, 'Событие: «Исход уже известен»')
     await boryaPhone.shot('99-iskhod-uzhe-izvesten')

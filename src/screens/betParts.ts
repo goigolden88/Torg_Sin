@@ -32,6 +32,11 @@ export function outcomeTone(title: string, index: number): Tone {
   return `series-${(index % 7) + 1}`
 }
 
+// Класс CSS цвета: tone-yes, tone-no или series-N — у каждого своя переменная --c (styles.css)
+export function toneClass(tone: Tone): string {
+  return tone === 'yes' || tone === 'no' ? 'tone-' + tone : tone
+}
+
 export function sameFilter(a: BetFilter, b: BetFilter): boolean {
   return typeof a === 'string' || typeof b === 'string' ? a === b : a.outcome === b.outcome
 }
