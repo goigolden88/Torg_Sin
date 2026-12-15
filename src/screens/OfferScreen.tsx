@@ -13,7 +13,7 @@
 // состоялось» — автору «Повторить» (новое пари с теми же условиями). На обещание (Р-44): вместо кэфа и сумм —
 // «На кону» и «Если проиграет»; «Принять» подтверждает своё обещание; встречное — свои обещания
 // (PromiseCounterPanel)
-import { useCallback, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { acceptOffer, bidOffer, counterOffer, revokeOffer, takeBid } from '../api'
 import { currency as currencyOf, isCurrencyCode, parseAmount } from '../rules/currency'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
@@ -58,8 +58,12 @@ import {
   oddsLabel,
   oddsNumber,
   offerHref,
+  offerOutcomeOf,
+  offerSidesOf,
   offerState,
   OfferStatusLine,
+  offerSteps,
+  type OfferSteps,
   promiseSummary,
   OfferSubjectFlag,
   outbid,
@@ -69,7 +73,6 @@ import {
   stakesLine,
   stakesOf,
   guarantorLabel,
-  toLabel,
   unitsText,
   validOdds,
   who,
@@ -88,6 +91,11 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const [counter, setCounter] = useState(false)
   const [round, setRound] = useState(0) // действие удалось — поле встречного в торге снова с подставленной суммой
   const busy = useRef(false) // идёт запрос — окно не закрывается
+  // Форма встречного открылась (кнопка — внизу экрана) — показать её
+  const counterAt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (counter) counterAt.current?.scrollIntoView({ block: 'start' })
+  }, [counter])
   // Прошедшее пари живёт в «Истории» — «Назад» туда; идущее — в комнату
   const back = offer && offerPastNow(room, offer, now) !== null ? historyHref(room.id) : '#/room/' + room.id
 
@@ -139,6 +147,9 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const mayTake = !!auction && checkTakeBid(state, me, now) === null
   const result = auctionResultText(room, o, now)
   const mayRepeat = !!auction && status === 'failed' && me === o.authorId && !dropped
+  // Полоса шагов (#172) и «Принять N» — сумма, которую ставит принявший
+  const steps = offerSteps(status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction)
+  const acceptLabel = !o.promise && stakes ? `Принять ${sum(stakes.taker)}` : 'Принять'
 
   function askTake() {
     const best = o.bidding?.best
@@ -207,10 +218,11 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
       <div className="event-main">
         <BackLink href={back} />
         <h2 className="event-title">{offer.condition}</h2>
-        <p className="event-check">
-          <span className="hint">Как проверяем: </span>
-          {offer.check}
+        {steps && <StepsBar steps={steps} />}
+        <p>
+          <OfferStatusLine room={room} offer={offer} now={now} />
         </p>
+        <OfferSides room={room} offer={offer} now={now} taker={mayAccept} />
         {offer.counterTo !== null && (
           <p className="hint">
             Встречное к пари{' '}
@@ -223,59 +235,20 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
             )}
           </p>
         )}
+        {/* Условия блоком (#172): стороны и суммы — крупно выше, здесь — остальное */}
         <ul className="offer-facts" aria-label="Условия пари">
           <li>
-            <span className="hint">Автор</span>
-            <span>
-              {who(room, offer.authorId)} — за „{sideLabel(offer.side)}“
-            </span>
+            <span className="hint">Как проверяем</span>
+            <span>{offer.check}</span>
           </li>
-          {auction ? (
+          {offer.promise && (
+            // На обещание (Р-44): что сделает каждая сторона, если проиграет
             <li>
-              <span className="hint">{status === 'accepted' ? 'Соперник' : 'Кому'}</span>
+              <span className="hint">Если проиграет</span>
               <span>
-                {status === 'accepted' && o.bidding?.best
-                  ? `${who(room, o.bidding.best.by)} — за „${takerSide}“, торг закончен ${formatDateTime(o.accepted?.at ?? o.bidding.endsAt)}`
-                  : status === 'open'
-                    ? `торг — кто даст больше к концу, за „${takerSide}“`
-                    : `торг — открытое, за „${takerSide}“`}
+                {who(room, offer.authorId)} — {offer.promise.author}; {offer.accepted ? who(room, offer.accepted.by) : 'соперник'} — {offer.promise.taker}
               </span>
             </li>
-          ) : (
-            <li>
-              <span className="hint">{offer.accepted ? 'Соперник' : 'Кому'}</span>
-              <span>
-                {offer.accepted
-                  ? `${who(room, offer.accepted.by)} — за „${takerSide}“, принято ${formatDateTime(offer.accepted.at)}`
-                  : `${toLabel(room, offer)} — за „${takerSide}“`}
-              </span>
-            </li>
-          )}
-          {offer.promise ? (
-            // На обещание (Р-44): вместо кэфа и сумм — что сделает каждая сторона, если проиграет
-            <>
-              <li>
-                <span className="hint">На кону</span>
-                <span>{stakesLine(room, offer, now)}</span>
-              </li>
-              <li>
-                <span className="hint">Если проиграет</span>
-                <span>
-                  {who(room, offer.authorId)} — {offer.promise.author}; {offer.accepted ? who(room, offer.accepted.by) : 'соперник'} — {offer.promise.taker}
-                </span>
-              </li>
-            </>
-          ) : (
-            <>
-              <li>
-                <span className="hint">Кэф</span>
-                <span>{auction ? (stakes ? amountsOddsLabel(stakes.author, stakes.taker) : '—') : oddsLabel(offer.odds)}</span>
-              </li>
-              <li>
-                <span className="hint">Суммы</span>
-                <span>{stakesLine(room, offer, now)}</span>
-              </li>
-            </>
           )}
           {auction && (
             <li>
@@ -315,9 +288,6 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
             <span>{formatDateTime(offer.expectedAt)}</span>
           </li>
         </ul>
-        <p>
-          <OfferStatusLine room={room} offer={offer} now={now} />
-        </p>
         {subjectIsSide(offer) && (
           <p>
             <OfferSubjectFlag room={room} offer={offer} />
@@ -342,14 +312,10 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
         {auction && <Bidding room={room} offer={offer} now={now} />}
         {mayBid && <BidPanel key={round} room={room} offer={offer} clock={clock} busy={busy} online={online} onAsk={setAsk} />}
 
-        {mayAccept || mayRevoke || mayCounter || mayTake || mayRepeat ? (
+        {/* Свои действия — строкой здесь; ответ на входящее («Принять N», «Встречное», «Не сейчас») — снизу */}
+        {mayRevoke || mayTake || mayRepeat ? (
           <>
             <div className="row">
-              {mayAccept && (
-                <button className="button" type="button" onClick={askAccept} disabled={!online}>
-                  Принять
-                </button>
-              )}
               {mayTake && (
                 <button className="button" type="button" onClick={askTake} disabled={!online}>
                   Принять сейчас
@@ -360,11 +326,6 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
                   Повторить
                 </a>
               )}
-              {mayCounter && (
-                <button className="button secondary" type="button" onClick={() => setCounter(!counter)} aria-expanded={counter} disabled={!online}>
-                  Встречное
-                </button>
-              )}
               {mayRevoke && (
                 <button className="button secondary" type="button" onClick={askRevoke} disabled={!online}>
                   Отозвать
@@ -374,13 +335,15 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
             {!online && <p className="hint">Действия — когда есть связь с сервером.</p>}
           </>
         ) : null}
-        {counter &&
-          mayCounter &&
-          (offer.promise ? (
-            <PromiseCounterPanel room={room} offer={offer} clock={clock} busy={busy} onAsk={setAsk} onClose={() => setCounter(false)} />
-          ) : (
-            <CounterPanel room={room} offer={offer} clock={clock} busy={busy} onAsk={setAsk} onClose={() => setCounter(false)} />
-          ))}
+        {counter && mayCounter && (
+          <div ref={counterAt}>
+            {offer.promise ? (
+              <PromiseCounterPanel room={room} offer={offer} clock={clock} busy={busy} onAsk={setAsk} onClose={() => setCounter(false)} />
+            ) : (
+              <CounterPanel room={room} offer={offer} clock={clock} busy={busy} onAsk={setAsk} onClose={() => setCounter(false)} />
+            )}
+          </div>
+        )}
         <OfferOutcome room={room} offer={offer} now={now} online={online} onAsk={setAsk} />
 
         {counters.length > 0 && <Counters room={room} offer={offer} counters={counters} now={now} />}
@@ -403,6 +366,28 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
           />
         )}
       </div>
+      {/* Входящее пари (#172): ответ снизу — на телефоне прижат к низу экрана; открыто встречное — его
+          форма выше, низ не нужен */}
+      {(mayAccept || mayCounter) && !counter && (
+        <section className="ticket offer-ticket" aria-label="Ответ на пари">
+          <div className="offer-ticket-pair">
+            {mayAccept && (
+              <button className="button" type="button" onClick={askAccept} disabled={!online}>
+                {acceptLabel}
+              </button>
+            )}
+            {mayCounter && (
+              <button className="button secondary" type="button" onClick={() => setCounter(true)} aria-expanded={counter} disabled={!online}>
+                Встречное
+              </button>
+            )}
+          </div>
+          <a className="button secondary offer-later" href={back}>
+            Не сейчас
+          </a>
+          {!online && <p className="hint">Ответить — когда есть связь с сервером.</p>}
+        </section>
+      )}
       <div className="event-side">
         <OfferList room={room} clock={clock} current={offer.id} />
       </div>
@@ -423,6 +408,40 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
         />
       )}
     </div>
+  )
+}
+
+// Полоса шагов пари (#172): пройденные — отмечены, текущий — выделен (aria-current). Общая полоса всех
+// видов с апелляцией и судом — задача «Исход, апелляция, суд»
+function StepsBar({ steps }: { steps: OfferSteps }) {
+  return (
+    <ol className="steps" aria-label="Шаги пари">
+      {steps.steps.map((s, i) => (
+        <li key={s} className={i < steps.current || steps.done ? 'done' : undefined} aria-current={i === steps.current ? 'step' : undefined}>
+          {s}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// Стороны пари крупно (#172): кто за что и сколько ставит, свою строку видно; под ними — основание
+// (stakesLine: кэф, банк) и «выиграете — +N»
+function OfferSides({ room, offer, now, taker }: { room: SavedRoom; offer: OfferView; now: number; taker: boolean }) {
+  const v = offerSidesOf(room, offer, now, taker)
+  return (
+    <section className="offer-sides" aria-label="Стороны пари">
+      {v.rows.map((r, i) => (
+        <div key={i} className={'offer-side' + (r.mine ? ' mine' : '')}>
+          <span className="offer-side-who">{r.label}</span>
+          {r.sum !== null && <b className="offer-side-sum">{r.sum}</b>}
+        </div>
+      ))}
+      <div className="offer-sides-foot">
+        <span>{stakesLine(room, offer, now)}</span>
+        {v.win && <b className="offer-win">{v.win}</b>}
+      </div>
+    </section>
   )
 }
 

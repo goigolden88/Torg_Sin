@@ -2,15 +2,15 @@
 // 2–6 (сервер добавит последним «Другое», Р-16), сроки — местное время телефона, на сервер — UTC,
 // предмет спора — участник или никто; под сроками — сроки комнаты (темп, Р-35). Повтор той же формы — тот же номер запроса: двойное
 // нажатие и «Завести» ещё раз после «нет связи» дают одно событие (Р-13). Ошибка — текст сервера,
-// введённое остаётся
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+// введённое остаётся. Шапка — «Новый спор» с переключателем видов (head, NewDispute, #172)
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createEvent } from '../api'
 import { fromLocalInput, toLocalInput } from '../rules/date'
 import { checkEventInput, MAX_EVENT_TEXT, MAX_OUTCOME, MAX_OUTCOMES, MIN_OUTCOMES, NEED_TIMES, OTHER } from '../rules/event'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import type { SavedRoom } from '../store/db'
-import { BackLink, useEscape } from './BackLink'
+import { useEscape } from './BackLink'
 import { eventHref, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import { roomTimesLine } from './paceParts'
 import { useRoom } from './useRoom'
@@ -26,7 +26,7 @@ function defaultTimes(now: number): { closes: string; expected: string } {
   return { closes: toLocalInput(closes), expected: toLocalInput(closes + DAY) }
 }
 
-export function NewEvent({ room, onUpdate }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void }) {
+export function NewEvent({ room, head, onUpdate }: { room: SavedRoom; head: ReactNode; onUpdate: (room: SavedRoom) => void }) {
   const { sync, pace, refresh } = useRoom(room, onUpdate)
   const [condition, setCondition] = useState('')
   const [check, setCheck] = useState('')
@@ -93,8 +93,7 @@ export function NewEvent({ room, onUpdate }: { room: SavedRoom; onUpdate: (room:
 
   return (
     <div className="card event-form">
-      <BackLink href={back} />
-      <h2>Новое событие</h2>
+      {head}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Поля — в двух обёртках-колонках: до 1280 px одна под другой, шире — рядом (styles.css);
           порядок в разметке и переход по Tab — прежние, сверху вниз */}

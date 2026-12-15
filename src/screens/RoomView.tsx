@@ -33,11 +33,10 @@ import { ulid } from '../rules/ulid'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, store, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
 import { BACKUP_FAILED, BACKUP_NOTE, backupFileName, backupText, deliveryWay } from './backupParts'
-import { newChoiceHref } from './choiceParts'
+import { newDisputeHref } from './disputeParts'
 import { historyHref, historyItems } from './historyParts'
 import { HomeScreenNote } from './HomeScreenNote'
 import { LinkBox, siteUrl } from './LinkBox'
-import { newLotHref } from './lotParts'
 import {
   CLOSE_CONFIRM,
   CLOSE_HINT,
@@ -211,52 +210,17 @@ function RoomTabs({ room, tab, clock }: { room: SavedRoom; tab: RoomTab; clock: 
   )
 }
 
-// «+ Спор» (Р-50): на телефоне — кнопкой поверх ленты, на компьютере — в шапке комнаты; открывает «Новый
-// спор» — пока выбор вида, дальше — нынешние формы видов. Помеченному «выбыл» (Р-41) и в закрытой комнате
-// (Р-43) кнопки нет. Esc и нажатие мимо окна закрывают
+// «+ Спор» (Р-50): на телефоне — кнопкой поверх ленты, на компьютере — в шапке комнаты; ведёт в «Новый
+// спор» — одна форма, вид в ней переключателем (#172). Помеченному «выбыл» (Р-41) и в закрытой комнате
+// (Р-43) кнопки нет
 function NewDispute({ room }: { room: SavedRoom }) {
-  const [open, setOpen] = useState(false)
-  useEscape(
-    useCallback(() => setOpen(false), []),
-    open,
-  )
   if (!mayStartNew(room)) return null
-  const kinds = [
-    { href: `#/room/${room.id}/event/new`, label: 'Новое событие', about: 'Пул: все ставят на исходы, банк делят угадавшие' },
-    { href: `#/room/${room.id}/offer/new`, label: 'Предложить пари', about: 'Один на один, любой кэф; можно торгом' },
-    { href: newLotHref(room.id), label: 'Выставить лот', about: 'Торг: кто даст больше к концу' },
-    { href: newChoiceHref(room.id), label: 'Начать выбор', about: 'Вклады в варианты — побеждает большая сумма' },
-  ]
   return (
-    <>
-      <div className="new-dispute-dock">
-        <button className="button new-dispute" type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
-          + Спор
-        </button>
-      </div>
-      {open && (
-        <div className="modal-backdrop" onClick={() => setOpen(false)}>
-          <div className="modal new-dispute-modal" role="dialog" aria-modal="true" aria-label="Новый спор" onClick={(e) => e.stopPropagation()}>
-            <p className="modal-question">Новый спор</p>
-            <ul className="kind-list">
-              {kinds.map((k) => (
-                <li key={k.href}>
-                  <a className="kind-link" href={k.href}>
-                    <span className="kind-name">{k.label}</span>
-                    <span className="hint">{k.about}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <div className="row">
-              <button className="button secondary" type="button" onClick={() => setOpen(false)}>
-                Отмена
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+    <div className="new-dispute-dock">
+      <a className="button new-dispute" href={newDisputeHref(room.id)}>
+        + Спор
+      </a>
+    </div>
   )
 }
 

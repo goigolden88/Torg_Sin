@@ -11,8 +11,14 @@
 // строкой «Торг закончится не позже …», адресата нет. repeat — «Повторить» не состоявшийся торг: те же
 // условия, сроки — та же длительность от нового «сейчас» (repeatForm). В «Кому» и «Гарант» — только кто в
 // игре: вышедших и помеченных «выбыл» нет (Р-40, Р-41). «На кону» (Р-44): «Сумма» или «Обещание» — тогда
-// «Если проиграю, я…» и «Если проиграет он…» (по умолчанию — то же); кэф, сумма и «Как примут» скрыты
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+// «Если проиграю, я…» и «Если проиграет он…» (по умолчанию — то же); кэф, сумма и «Как примут» скрыты.
+// Короткая форма (Р-50, #172): открыты условие, «как проверяем» (правила без него пари не примут), сторона,
+// «На кону», сумма (или обещания) и «Кому»; «Как примут», кэф, старт и шаг торга, сроки, гарант и предмет —
+// под «Ещё условия» (раскрывается на месте, свёрнутое — одной строкой текущих значений, moreTermsLine).
+// Отказ проверки — «Ещё условия» раскрываются: причина может быть там. Сводка «Вы ставите… банк…» и
+// «Предложить пари» — снизу, видны всегда (на телефоне — прижаты к низу экрана). Шапка — «Новый спор» с
+// переключателем видов (head, NewDispute)
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createOffer } from '../api'
 import { currency as currencyOf, isCurrencyCode, parseAmount, type CurrencyCode } from '../rules/currency'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
@@ -35,11 +41,12 @@ import {
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedOffers, type SavedRoom } from '../store/db'
-import { BackLink, useEscape } from './BackLink'
+import { useEscape } from './BackLink'
 import { money, nameOf, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import {
   auctionSummary,
   latestEndLine,
+  moreTermsLine,
   OddsField,
   oddsLabel,
   oddsNumber,
@@ -70,7 +77,17 @@ const UNKNOWN_CURRENCY = 'Валюта комнаты незнакома это�
 // Проверенная форма и гарант, которого покажем в подтверждении
 type Ask = { input: OfferInput; guarantorId: string | null }
 
-export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?: string; onUpdate: (room: SavedRoom) => void }) {
+export function NewOffer({
+  room,
+  repeat,
+  head,
+  onUpdate,
+}: {
+  room: SavedRoom
+  repeat?: string
+  head: ReactNode
+  onUpdate: (room: SavedRoom) => void
+}) {
   const { sync, clock, pace, refresh } = useRoom(room, onUpdate)
   const code = isCurrencyCode(room.currency) ? room.currency : null
   // «Повторить» (Р-37): условия не состоявшегося торга, сроки — от нового «сейчас»; пари нет — пустая форма
@@ -98,7 +115,14 @@ export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?:
   const [guarantor, setGuarantor] = useState(again?.guarantor ?? '') // пусто — ведущий
   const [none, setNone] = useState(again?.none ?? false) // без гаранта (Р-36): разошлись — суд
   const [subject, setSubject] = useState(again?.subject ?? '') // о ком спор (Р-26); пусто — ни о ком
-  const [error, setError] = useState('')
+  // «Ещё условия» раскрыты; «Повторить» торг — сразу: его условия и есть «ещё условия»
+  const [more, setMore] = useState(!!again)
+  const [error, setErrorText] = useState('')
+  // Отказ проверки — раскрыть «Ещё условия»: причина (гарант, сроки, кэф) может быть там
+  const setError = (text: string) => {
+    setErrorText(text)
+    if (text) setMore(true)
+  }
   const [ask, setAsk] = useState<Ask | null>(null)
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
@@ -144,6 +168,21 @@ export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?:
     offerGuarantor({ to: toId || null, guarantor: null, noGuarantor: true, subject: subjectId || null }, room.memberId, roomRolesOf(room)).ok
   const mayNone = noneOk(to, subject)
   const silence = spanText((pace?.times ?? NORMAL_TIMES).silence)
+  // «Ещё условия» свёрнуто — одной строкой: кэф (или старт торга), сроки, гарант, предмет спора
+  const termsLine = moreTermsLine({
+    odds: promised || auction ? null : validOdds({ a: oddsNumber(a), b: oddsNumber(b) }) ? oddsLabel({ a: oddsNumber(a), b: oddsNumber(b) }) : '—',
+    start: auction ? (startUnits !== null ? money(startUnits, room.currency) : '—') : null,
+    closesAt: fromLocalInput(closes),
+    expectedAt: fromLocalInput(expected),
+    guarantor: none
+      ? 'без гаранта'
+      : guarantor
+        ? `гарант ${nameOf(room, guarantor)}`
+        : hostNoDefault
+          ? 'гарант — выберите'
+          : `гарант ${nameOf(room, room.hostId)} (ведущий)`,
+    subject: subject ? nameOf(room, subject) : null,
+  })
 
   // Торг — только открытое (Р-37): адресат снимается
   function chooseMode(next: 'first' | 'auction') {
@@ -274,11 +313,11 @@ export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?:
 
   return (
     <div className="card event-form offer-form">
-      <BackLink href={back} />
-      <h2>Предложить пари</h2>
+      {head}
       {again && <p className="hint">Повтор торга, который не состоялся: условия те же, сроки — от сейчас. Можно поправить до отправки.</p>}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
-      {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}
+      {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css): слева — короткая
+          форма, справа — «Ещё условия» */}
       <form className="form" onSubmit={submit}>
         <div className="form-col">
           <label className="field">
@@ -328,25 +367,6 @@ export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?:
             )}
           </fieldset>
           <fieldset className="field">
-            <legend>О ком спор</legend>
-            <div className="chips">
-              <label className="chip">
-                <input type="radio" name="offer-subject" value="" checked={subject === ''} onChange={() => chooseSubject('')} />
-                <span>Ни о ком</span>
-              </label>
-              {room.members.map((m) => (
-                <label key={m.id} className="chip">
-                  <input type="radio" name="offer-subject" value={m.id} checked={subject === m.id} onChange={() => chooseSubject(m.id)} />
-                  <span>
-                    {m.name}
-                    {m.id === room.memberId ? ' (вы)' : ''}
-                  </span>
-                </label>
-              ))}
-            </div>
-            <span className="hint">По желанию. Предмет спора бывает только на стороне «сбудется» и не бывает гарантом.</span>
-          </fieldset>
-          <fieldset className="field">
             <legend>На кону</legend>
             <div className="chips">
               <label className="chip">
@@ -392,153 +412,187 @@ export function NewOffer({ room, repeat, onUpdate }: { room: SavedRoom; repeat?:
             </>
           )}
           {!promised && (
-          <fieldset className="field">
-            <legend>Как примут</legend>
-            <div className="chips">
-              <label className="chip">
-                <input type="radio" name="offer-mode" value="first" checked={!auction} onChange={() => chooseMode('first')} />
-                <span>Принимает первый</span>
-              </label>
-              <label className="chip">
-                <input type="radio" name="offer-mode" value="auction" checked={auction} onChange={() => chooseMode('auction')} />
-                <span>Торг до …</span>
-              </label>
-            </div>
-            <span className="hint">
-              {auction
-                ? 'Участники до конца торга перебивают друг друга: сколько поставят против вашей суммы. Кто даст больше всех — тот соперник; лучшее можно принять и раньше.'
-                : 'Ваш кэф и сумма — кто первый примет, тот соперник.'}
-            </span>
-          </fieldset>
-          )}
-          {!auction && !promised && <OddsField a={a} b={b} onA={setA} onB={setB} mine="Вы рискуете" theirs="Соперник" />}
-          {!promised && (
             <label className="field">
               <span>Ваша сумма, {sign}</span>
               <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Например: 300" autoComplete="off" />
             </label>
           )}
-          {auction && (
-            <div className="times">
-              <label className="field">
-                <span>Старт, {sign}</span>
-                <input className="input" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Например: 1000" autoComplete="off" />
-                <span className="hint">Наименьшая сумма соперника</span>
-              </label>
-              <label className="field">
-                <span>Шаг, {sign}</span>
-                <input className="input" inputMode="decimal" value={stepText} onChange={(e) => setStep(e.target.value)} autoComplete="off" />
-                <span className="hint">{step === null ? 'Подставлено 10 % старта' : 'Новое встречное больше лучшего хотя бы на шаг'}</span>
-              </label>
-            </div>
+          {auction ? (
+            <p className="hint">Кому: торг — открытое пари, адресата у него нет. Перебивать может любой участник, кроме гаранта.</p>
+          ) : (
+            <fieldset className="field">
+              <legend>Кому</legend>
+              <div className="chips">
+                <label className="chip">
+                  <input type="radio" name="offer-to" value="" checked={to === ''} onChange={() => chooseTo('')} />
+                  <span>Открытое — любой</span>
+                </label>
+                {players.map((m) => (
+                  <label key={m.id} className="chip">
+                    <input type="radio" name="offer-to" value={m.id} checked={to === m.id} onChange={() => chooseTo(m.id)} />
+                    <span>{m.name}</span>
+                  </label>
+                ))}
+              </div>
+              <span className="hint">Открытое примет любой участник, кроме гаранта; адресное — только тот, кому предложено.</span>
+            </fieldset>
           )}
         </div>
 
         <div className="form-col">
-          {auction ? (
-            <p className="hint">Кому: торг — открытое пари, адресата у него нет. Перебивать может любой участник, кроме гаранта.</p>
-          ) : (
-          <fieldset className="field">
-            <legend>Кому</legend>
-            <div className="chips">
-              <label className="chip">
-                <input type="radio" name="offer-to" value="" checked={to === ''} onChange={() => chooseTo('')} />
-                <span>Открытое — любой</span>
-              </label>
-              {players.map((m) => (
-                <label key={m.id} className="chip">
-                  <input type="radio" name="offer-to" value={m.id} checked={to === m.id} onChange={() => chooseTo(m.id)} />
-                  <span>{m.name}</span>
-                </label>
-              ))}
-            </div>
-            <span className="hint">Открытое примет любой участник, кроме гаранта; адресное — только тот, кому предложено.</span>
-          </fieldset>
-          )}
-
-          <div className="times">
-            <label className="field">
-              <span>{auction ? 'Конец торга' : 'Приём до'}</span>
-              <input className="input" type="datetime-local" value={closes} onChange={(e) => setCloses(e.target.value)} />
-            </label>
-            <label className="field">
-              <span>Исход к</span>
-              <input className="input" type="datetime-local" value={expected} onChange={(e) => setExpected(e.target.value)} />
-            </label>
-          </div>
-          {auction ? (
-            <>
-              <p className="hint">Торг — от 10 минут до 3 дней; «исход к» — не раньше чем через 30 минут после конца торга. Время — местное, торг закрывается по часам сервера.</p>
-              {endAt !== null && <p className="hint">{latestEndLine(endAt)}</p>}
-            </>
-          ) : (
-            <p className="hint">Время — местное, на этом устройстве. Приём закрывается по часам сервера.</p>
-          )}
-          {pace && <p className="hint">{roomTimesLine(pace)}</p>}
-
-          <fieldset className="field">
-            <legend>Гарант</legend>
-            <div className="chips">
-              {!hostNoDefault && (
-                <label className="chip">
-                  <input type="radio" name="offer-guarantor" value="" checked={!none && guarantor === ''} onChange={() => chooseGuarantor('')} />
-                  <span>Ведущий — {nameOf(room, room.hostId)}</span>
-                </label>
-              )}
-              {candidates.map((m) => (
-                <label key={m.id} className="chip">
-                  <input type="radio" name="offer-guarantor" value={m.id} checked={!none && guarantor === m.id} onChange={() => chooseGuarantor(m.id)} />
-                  <span>{m.name}</span>
-                </label>
-              ))}
-              {/* Без гаранта (Р-36): судить некому — вариант виден, но закрыт, ниже — почему */}
-              <label className="chip">
-                <input type="radio" name="offer-guarantor" value="none" checked={none} onChange={chooseNone} disabled={!mayNone} />
-                <span>Без гаранта — разойдётесь, решит суд</span>
-              </label>
-            </div>
-            <span className="hint">
-              {none
-                ? `Отметите одинаково — исход окончательный сразу. Разойдётесь или соперник промолчит ${silence} — суд жребием из участников.`
-                : hostNoDefault && guarantor === ''
-                  ? (hostIsSide ? NEED_GUARANTOR : NEED_GUARANTOR_SUBJECT) + '.'
-                  : `Гарант решает исход, если вы с соперником разойдётесь или кто-то промолчит ${silence}. Он не принимает пари.`}
+          {/* «Ещё условия» (#172): свёрнуто — строка текущих значений; раскрывается на месте */}
+          <button className="more-toggle" type="button" onClick={() => setMore(!more)} aria-expanded={more} aria-controls="offer-more">
+            <span className="more-toggle-text">
+              <b>Ещё условия</b>
+              <span className="hint">{termsLine}</span>
             </span>
-            {!mayNone && (
-              <span className="hint">
-                «Без гаранта» недоступно: судить некому.{' '}
-                {to
-                  ? `Нужен хотя бы один участник, кроме вас, ${nameOf(room, to)}${subject && subject !== to && subject !== room.memberId ? ' и предмета спора' : ''}.`
-                  : `Нужны хотя бы двое, кроме вас${subject && subject !== room.memberId ? ' и предмета спора' : ''}: один примет пари, другой рассудит.`}
-              </span>
-            )}
-          </fieldset>
+            <span className="more-toggle-mark" aria-hidden="true">
+              {more ? '▴' : '▾'}
+            </span>
+          </button>
+          {more && (
+            <div className="more-terms" id="offer-more">
+              {!promised && (
+                <fieldset className="field">
+                  <legend>Как примут</legend>
+                  <div className="chips">
+                    <label className="chip">
+                      <input type="radio" name="offer-mode" value="first" checked={!auction} onChange={() => chooseMode('first')} />
+                      <span>Принимает первый</span>
+                    </label>
+                    <label className="chip">
+                      <input type="radio" name="offer-mode" value="auction" checked={auction} onChange={() => chooseMode('auction')} />
+                      <span>Торг до …</span>
+                    </label>
+                  </div>
+                  <span className="hint">
+                    {auction
+                      ? 'Участники до конца торга перебивают друг друга: сколько поставят против вашей суммы. Кто даст больше всех — тот соперник; лучшее можно принять и раньше.'
+                      : 'Ваш кэф и сумма — кто первый примет, тот соперник.'}
+                  </span>
+                </fieldset>
+              )}
+              {!auction && !promised && <OddsField a={a} b={b} onA={setA} onB={setB} mine="Вы рискуете" theirs="Соперник" />}
+              {auction && (
+                <div className="times">
+                  <label className="field">
+                    <span>Старт, {sign}</span>
+                    <input className="input" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Например: 1000" autoComplete="off" />
+                    <span className="hint">Наименьшая сумма соперника</span>
+                  </label>
+                  <label className="field">
+                    <span>Шаг, {sign}</span>
+                    <input className="input" inputMode="decimal" value={stepText} onChange={(e) => setStep(e.target.value)} autoComplete="off" />
+                    <span className="hint">{step === null ? 'Подставлено 10 % старта' : 'Новое встречное больше лучшего хотя бы на шаг'}</span>
+                  </label>
+                </div>
+              )}
+              <div className="times">
+                <label className="field">
+                  <span>{auction ? 'Конец торга' : 'Приём до'}</span>
+                  <input className="input" type="datetime-local" value={closes} onChange={(e) => setCloses(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Исход к</span>
+                  <input className="input" type="datetime-local" value={expected} onChange={(e) => setExpected(e.target.value)} />
+                </label>
+              </div>
+              {auction ? (
+                <>
+                  <p className="hint">Торг — от 10 минут до 3 дней; «исход к» — не раньше чем через 30 минут после конца торга. Время — местное, торг закрывается по часам сервера.</p>
+                  {endAt !== null && <p className="hint">{latestEndLine(endAt)}</p>}
+                </>
+              ) : (
+                <p className="hint">Время — местное, на этом устройстве. Приём закрывается по часам сервера.</p>
+              )}
+              {pace && <p className="hint">{roomTimesLine(pace)}</p>}
+              <fieldset className="field">
+                <legend>Гарант</legend>
+                <div className="chips">
+                  {!hostNoDefault && (
+                    <label className="chip">
+                      <input type="radio" name="offer-guarantor" value="" checked={!none && guarantor === ''} onChange={() => chooseGuarantor('')} />
+                      <span>Ведущий — {nameOf(room, room.hostId)}</span>
+                    </label>
+                  )}
+                  {candidates.map((m) => (
+                    <label key={m.id} className="chip">
+                      <input type="radio" name="offer-guarantor" value={m.id} checked={!none && guarantor === m.id} onChange={() => chooseGuarantor(m.id)} />
+                      <span>{m.name}</span>
+                    </label>
+                  ))}
+                  {/* Без гаранта (Р-36): судить некому — вариант виден, но закрыт, ниже — почему */}
+                  <label className="chip">
+                    <input type="radio" name="offer-guarantor" value="none" checked={none} onChange={chooseNone} disabled={!mayNone} />
+                    <span>Без гаранта — разойдётесь, решит суд</span>
+                  </label>
+                </div>
+                <span className="hint">
+                  {none
+                    ? `Отметите одинаково — исход окончательный сразу. Разойдётесь или соперник промолчит ${silence} — суд жребием из участников.`
+                    : hostNoDefault && guarantor === ''
+                      ? (hostIsSide ? NEED_GUARANTOR : NEED_GUARANTOR_SUBJECT) + '.'
+                      : `Гарант решает исход, если вы с соперником разойдётесь или кто-то промолчит ${silence}. Он не принимает пари.`}
+                </span>
+                {!mayNone && (
+                  <span className="hint">
+                    «Без гаранта» недоступно: судить некому.{' '}
+                    {to
+                      ? `Нужен хотя бы один участник, кроме вас, ${nameOf(room, to)}${subject && subject !== to && subject !== room.memberId ? ' и предмета спора' : ''}.`
+                      : `Нужны хотя бы двое, кроме вас${subject && subject !== room.memberId ? ' и предмета спора' : ''}: один примет пари, другой рассудит.`}
+                  </span>
+                )}
+              </fieldset>
+              <fieldset className="field">
+                <legend>О ком спор</legend>
+                <div className="chips">
+                  <label className="chip">
+                    <input type="radio" name="offer-subject" value="" checked={subject === ''} onChange={() => chooseSubject('')} />
+                    <span>Ни о ком</span>
+                  </label>
+                  {room.members.map((m) => (
+                    <label key={m.id} className="chip">
+                      <input type="radio" name="offer-subject" value={m.id} checked={subject === m.id} onChange={() => chooseSubject(m.id)} />
+                      <span>
+                        {m.name}
+                        {m.id === room.memberId ? ' (вы)' : ''}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <span className="hint">По желанию. Предмет спора бывает только на стороне «сбудется» и не бывает гарантом.</span>
+              </fieldset>
+            </div>
+          )}
           {room.members.length < SMALL_ROOM && <p className="hint">{SMALL_ROOM_NOTE}</p>}
         </div>
 
-        {promised ? (
-          <div className="offer-summary" aria-live="polite">
-            <p>{promiseSummary(promise, theirText)}</p>
+        {/* Сводка и «Предложить пари» — видны всегда: на телефоне прижаты к низу экрана (.form-ticket) */}
+        <div className="form-ticket">
+          {promised ? (
+            <div className="offer-summary" aria-live="polite">
+              <p>{promiseSummary(promise, theirText)}</p>
+            </div>
+          ) : auction ? (
+            <div className="offer-summary" aria-live="polite">
+              <p>{auctionSummary({ side: mySide, amount: parse(amount), start: startUnits, step: parse(stepText), currency: room.currency })}</p>
+            </div>
+          ) : (
+            <Summary side={mySide} a={a} b={b} amount={amount} code={code} currency={room.currency} />
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="row">
+            <button className="button" type="submit" disabled={busy}>
+              Предложить пари
+            </button>
+            <a className="button secondary" href={back}>
+              Отмена
+            </a>
           </div>
-        ) : auction ? (
-          <div className="offer-summary" aria-live="polite">
-            <p>{auctionSummary({ side: mySide, amount: parse(amount), start: startUnits, step: parse(stepText), currency: room.currency })}</p>
-          </div>
-        ) : (
-          <Summary side={mySide} a={a} b={b} amount={amount} code={code} currency={room.currency} />
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="row">
-          <button className="button" type="submit" disabled={busy}>
-            Предложить
-          </button>
-          <a className="button secondary" href={back}>
-            Отмена
-          </a>
         </div>
       </form>
 

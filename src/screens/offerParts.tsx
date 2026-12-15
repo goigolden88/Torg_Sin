@@ -19,12 +19,13 @@ import {
   subjectIsSide,
   type AuctionState,
   type OfferOutcome,
+  type OfferPhase,
   type OfferSide,
   type OfferState,
   type OfferStakes,
   type RoomRoles,
 } from '../rules/offer'
-import type { OfferView } from '../rules/protocol'
+import type { OfferStatus, OfferView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import { courtCaseOf } from './courtParts'
 import { money, nameOf } from './eventParts'
@@ -469,6 +470,74 @@ export function OfferStatusLine({ room, offer, now }: { room: SavedRoom; offer: 
       открыто — приём до {formatDateTime(offer.closesAt)}, осталось {formatCountdown(offer.closesAt - now)}
     </span>
   )
+}
+
+// Полоса шагов пари (#172): «Приём» (у торга — «Торг») · «Исход» · «Окончательно» и текущий шаг по статусу
+// и фазе исхода; пройдены — шаги до текущего, у окончательного — все. Не состоялось (истекло, отозвано,
+// закрыто встречным, торг без встречных) — полосы нет. Апелляция и суд — своими шагами в общей полосе
+// всех видов (задача «Исход, апелляция, суд»); до неё суд — внутри «Исхода»
+export type OfferSteps = { steps: string[]; current: number; done: boolean }
+
+export function offerSteps(status: OfferStatus, phase: OfferPhase | null, auction: boolean): OfferSteps | null {
+  const steps = [auction ? 'Торг' : 'Приём', 'Исход', 'Окончательно']
+  if (status === 'open') return { steps, current: 0, done: false }
+  if (status !== 'accepted') return null
+  if (phase === 'final' || phase === 'cancelled') return { steps, current: 2, done: true }
+  return { steps, current: 1, done: false }
+}
+
+// «Ещё условия» свёрнуто (#172) — одной строкой текущих значений: «кэф 3 к 1 · приём до … · исход к … ·
+// гарант Вера». odds — кэф словами (на обещание и у торга — null), start — старт торга суммой (не торг —
+// null), guarantor — уже словами («гарант Вера», «без гаранта», «гарант — выберите»), subject — имя
+// предмета спора или null. Сроки не разобрались — «—»
+export function moreTermsLine(
+  x: { odds: string | null; start: string | null; closesAt: number | null; expectedAt: number | null; guarantor: string; subject: string | null },
+  timeZone?: string,
+): string {
+  const at = (ms: number | null) => (ms === null ? '—' : formatDateTime(ms, timeZone))
+  return [
+    x.odds !== null ? `кэф ${x.odds}` : null,
+    x.start !== null ? `торг от ${x.start}` : null,
+    `${x.start !== null ? 'конец торга' : 'приём до'} ${at(x.closesAt)}`,
+    `исход к ${at(x.expectedAt)}`,
+    x.guarantor,
+    x.subject !== null ? `о ком — ${x.subject}` : null,
+  ]
+    .filter((s): s is string => s !== null)
+    .join(' · ')
+}
+
+// Стороны пари крупно (#172): кто за какую сторону и сколько ставит; у соперника до приёма — кому
+// предложено («открытое — любой»), у торга — лучшее встречное или старт. win — «выиграете — +N»: своему
+// автору — сумма соперника, принявшему и тому, кто может принять, — сумма автора (taker: я — соперник или
+// могу им стать). На обещание (Р-44) сумм нет — только кто за что. Основание (кэф и банк) — строкой
+// stakesLine под сторонами
+export type SideRow = { label: string; sum: string | null; mine: boolean }
+export type OfferSidesView = { rows: [SideRow, SideRow]; win: string | null }
+
+export function offerSidesOf(room: SavedRoom, o: OfferView, now: number, taker: boolean): OfferSidesView {
+  const s = stakesOf(o)
+  const sum = (n: number) => money(n, room.currency)
+  const me = room.memberId
+  const state = offerAt(offerState(o), now)
+  const other = sideLabel(o.side === 'yes' ? 'no' : 'yes')
+  const best = state.auction ? bestBid(state.auction) : null
+  const takerLabel = state.accepted
+    ? `${who(room, state.accepted.by)} — за „${other}“, принято ${formatDateTime(state.accepted.at)}`
+    : o.auction
+      ? best
+        ? `${who(room, best.by)} — лучшее встречное, за „${other}“`
+        : `торг — старт, за „${other}“`
+      : `${toLabel(room, o)} — за „${other}“`
+  const mineAuthor = o.authorId === me
+  const mineTaker = state.accepted ? state.accepted.by === me : taker
+  return {
+    rows: [
+      { label: `${who(room, o.authorId)} — за „${sideLabel(o.side)}“`, sum: s ? sum(s.author) : null, mine: mineAuthor },
+      { label: takerLabel, sum: s ? sum(s.taker) : null, mine: mineTaker },
+    ],
+    win: !s ? null : mineAuthor ? `выиграете — +${sum(s.taker)}` : mineTaker ? `выиграете — +${sum(s.author)}` : null,
+  }
 }
 
 // Торг идёт (Р-37): «торг до 23.11.2026, 18:15, осталось 12 мин 5 с» — конец с продлениями
