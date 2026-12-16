@@ -1,11 +1,33 @@
 // Настройки устройства (не данные комнат): адрес сервера, пароль компании, свёрнутое меню,
-// закрытая заметка «экран „Домой“» — в localStorage, не в IndexedDB
+// закрытая заметка «экран „Домой“», прочитанное в «Что нового» — в localStorage, не в IndexedDB
 import { DEFAULT_SERVER, normalizeServer } from './rules/address'
 
 const SERVER_KEY = 'torgsin.server'
 const PASSWORD_KEY = 'torgsin.password'
 const NAV_KEY = 'torgsin.navCollapsed'
 const HOME_NOTE_KEY = 'torgsin.homeNoteClosed'
+const NEWS_KEY = 'torgsin.newsSeen'
+
+// «Что нового» (#175): последняя прочитанная запись списка изменений (её id). null — ключа нет;
+// undefined — localStorage не читается (частный режим): тогда отметки «новое» нет вовсе, а не каждый запуск
+export function getNewsSeen(): number | null | undefined {
+  try {
+    const raw = localStorage.getItem(NEWS_KEY)
+    if (raw === null) return null
+    const id = Number(raw)
+    return Number.isInteger(id) && id >= 0 ? id : null
+  } catch {
+    return undefined
+  }
+}
+
+export function setNewsSeen(id: number): void {
+  try {
+    localStorage.setItem(NEWS_KEY, String(id))
+  } catch {
+    // localStorage недоступен — прочитанное не запомнится, отметки и так нет (getNewsSeen)
+  }
+}
 
 // Заметку «iPhone хранит комнату отдельно от экрана „Домой“» закрыли на этом устройстве — во
 // всех комнатах сразу

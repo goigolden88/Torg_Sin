@@ -218,7 +218,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
       <div className="event-main">
         <BackLink href={back} />
         <h2 className="event-title">{offer.condition}</h2>
-        <StepsBar steps={steps} />
+        <StepsBar steps={steps} help={auction ? 'auction' : 'offer'} />
         <p>
           <OfferStatusLine room={room} offer={offer} now={now} />
         </p>
