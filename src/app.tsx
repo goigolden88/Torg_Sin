@@ -6,20 +6,24 @@ import { parseDeviceLink, parseInviteLink } from './rules/link'
 import type { SavedRoom } from './store/db'
 import { newDisputeRoute } from './screens/disputeParts'
 import { ErrorBoundary } from './screens/ErrorBoundary'
+import { HelpScreen } from './screens/HelpScreen'
 import { Menu, type MenuPlace } from './screens/Menu'
+import { NewsScreen } from './screens/NewsScreen'
 import { openRoomId, Rooms, type RoomsView } from './screens/Rooms'
 import { Settings } from './screens/Settings'
+import { useNews } from './screens/useNews'
 import { useSavedRooms } from './screens/useSavedRooms'
 import { getNavCollapsed, setNavCollapsed } from './settings'
 
-type Route = { tab: 'settings' } | { tab: 'rooms'; view: RoomsView }
+type Route = { tab: 'settings' } | { tab: 'help'; section: string | null } | { tab: 'news' } | { tab: 'rooms'; view: RoomsView }
 
 const BAD_INVITE = 'Ссылка недействительна — попросите новую у ведущего'
 const BAD_DEVICE = 'Ссылка для другого устройства недействительна — попросите новую'
 
 // Хеш-роутинг: GitHub Pages отдаёт один index.html на любой адрес.
 // #/ — список, #/new — создать комнату, #/paste — «Вставить ссылку», #/room/<номер> — открытая комната (лента),
-// #/room/<номер>/members — её вкладка «Участники», #/settings;
+// #/room/<номер>/members — её вкладка «Участники», #/settings; #/help и #/help/<раздел> — «Справка»,
+// #/news — «Что нового» (#175);
 // #/room/<номер>/new — «Новый спор» (вид — переключателем; старые …/event/new, …/offer/new, …/lot/new,
 // …/choice/new открывают его с нужным видом);
 // #/room/<номер>/event/<номер события> — событие, #/room/<номер>/offer/<номер пари> — пари,
@@ -29,6 +33,10 @@ const BAD_DEVICE = 'Ссылка для другого устройства не
 function routeFromHash(): Route {
   const hash = location.hash
   if (hash === '#/settings') return { tab: 'settings' }
+  if (hash === '#/news') return { tab: 'news' }
+  if (hash === '#/help') return { tab: 'help', section: null }
+  const help = /^#\/help\/([^/?]+)$/.exec(hash)
+  if (help) return { tab: 'help', section: decodeURIComponent(help[1]) }
   if (hash === '#/new') return { tab: 'rooms', view: { kind: 'new' } }
   if (hash === '#/paste') return { tab: 'rooms', view: { kind: 'paste' } }
   if (hash.startsWith('#/join/')) {
@@ -75,7 +83,7 @@ function routeFromHash(): Route {
 
 // Пункт меню, который выделен на этом адресе
 function placeOf(route: Route): MenuPlace {
-  if (route.tab === 'settings') return 'settings'
+  if (route.tab !== 'rooms') return route.tab
   const { view } = route
   if (view.kind === 'list') return 'summary'
   if (view.kind === 'new') return 'new'
@@ -87,6 +95,8 @@ function placeOf(route: Route): MenuPlace {
 // Название экрана в шапке телефона: в комнате и её экранах — название комнаты
 function titleOf(route: Route, rooms: SavedRoom[] | null): string {
   if (route.tab === 'settings') return 'Настройки'
+  if (route.tab === 'help') return 'Справка'
+  if (route.tab === 'news') return 'Что нового'
   const { view } = route
   // Главный экран: «Сводка» над «Моими комнатами» (#168); комнат нет — «Сводки» нет, только список
   if (view.kind === 'list') return rooms && rooms.length > 0 ? 'Сводка' : 'Мои комнаты'
@@ -115,6 +125,8 @@ export function App() {
   // Комнаты устройства — одни для меню и «Моих комнат»; перечитываются при смене раздела, как раньше
   // при каждом входе в «Мои комнаты»
   const saved = useSavedRooms(route.tab)
+  // «Что нового»: точка у пункта меню и в «Настройках», пока экран не открыт (#175)
+  const news = useNews(saved.rooms, route.tab === 'news')
 
   // Меню слева сворачивается до значков — только на компьютере (кнопку и свёрнутый вид
   // показывает CSS от 1024 px); положение — настройка устройства
@@ -146,10 +158,20 @@ export function App() {
       </header>
       {/* Затемнение под выехавшим меню: нажатие мимо меню его закрывает */}
       <div className="menu-shade" aria-hidden="true" onClick={closeMenu} />
-      <Menu rooms={saved.rooms} place={placeOf(route)} open={menuOpen} collapsed={collapsed} onClose={closeMenu} onToggle={toggleNav} />
+      <Menu rooms={saved.rooms} place={placeOf(route)} open={menuOpen} collapsed={collapsed} fresh={news.fresh} onClose={closeMenu} onToggle={toggleNav} />
       <main className="main">
         {/* Экран упал — меню на месте, вместо экрана «Что-то пошло не так»; другой адрес — снова экран */}
-        <ErrorBoundary resetKey={location.hash}>{route.tab === 'rooms' ? <Rooms view={route.view} saved={saved} /> : <Settings />}</ErrorBoundary>
+        <ErrorBoundary resetKey={location.hash}>
+          {route.tab === 'rooms' ? (
+            <Rooms view={route.view} saved={saved} />
+          ) : route.tab === 'help' ? (
+            <HelpScreen section={route.section} />
+          ) : route.tab === 'news' ? (
+            <NewsScreen marked={news.marked} />
+          ) : (
+            <Settings rooms={saved.rooms} fresh={news.fresh} />
+          )}
+        </ErrorBoundary>
       </main>
     </div>
   )

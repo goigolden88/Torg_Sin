@@ -142,7 +142,7 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
           <ChoiceStatusLine choice={c} now={now} />
         </p>
         <h2 className="event-title">{c.question}</h2>
-        <StepsBar steps={choiceSteps(out)} />
+        <StepsBar steps={choiceSteps(out)} help="choice" />
         <Bars room={room} choice={c} out={out} />
         <p className="event-basis">{choiceBasisLine(room, c, out)}</p>
         {sync.state === 'fail' && <p className="error">{sync.text}</p>}

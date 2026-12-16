@@ -3,7 +3,8 @@
 // 1024 px — колонка слева, ««» сворачивает её в значки (положение — настройка устройства).
 // Пункты: «Сводка» (#/ — «Сводка» над «Моими комнатами», #168) со счётчиком всех дел, комнаты устройства
 // (значок-буква, название, баланс одной строкой, счётчик «ждут вас» — дела комнаты по её копии, summaryParts),
-// «Новая комната», «Вставить ссылку»; внизу — «Настройки» («Справка» и «Что нового» — своей задачей)
+// «Новая комната», «Вставить ссылку»; внизу — «Настройки», «Справка», «Что нового» (#175: точка «новое»,
+// пока экран не открыт после обновления — useNews)
 import { useEffect, useRef } from 'react'
 import { savedSettlement, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
@@ -12,18 +13,19 @@ import { balanceNote } from './settleParts'
 import { roomTasks } from './summaryParts'
 
 // Где пользователь сейчас: пункт меню выделен (aria-current)
-export type MenuPlace = 'summary' | 'new' | 'paste' | 'settings' | { room: string } | null
+export type MenuPlace = 'summary' | 'new' | 'paste' | 'settings' | 'help' | 'news' | { room: string } | null
 
 type Props = {
   rooms: SavedRoom[] | null
   place: MenuPlace
   open: boolean // выехало на телефоне
   collapsed: boolean // свёрнуто в значки на компьютере
+  fresh: boolean // в «Что нового» есть непрочитанное
   onClose: () => void
   onToggle: () => void
 }
 
-export function Menu({ rooms, place, open, collapsed, onClose, onToggle }: Props) {
+export function Menu({ rooms, place, open, collapsed, fresh, onClose, onToggle }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null)
   useEscape(onClose, open)
   // Выехало — фокус на ✕: с клавиатуры и чтецу экрана видно, что открыто окно меню
@@ -37,8 +39,8 @@ export function Menu({ rooms, place, open, collapsed, onClose, onToggle }: Props
   const now = Date.now()
   const counts = new Map((rooms ?? []).map((r) => [r.id, roomTasks(r, now).length]))
   const total = [...counts.values()].reduce((s, n) => s + n, 0)
-  const item = (href: string, label: string, icon: string, current: boolean, count = 0) => {
-    const full = count ? `${label}, ждут вас: ${count}` : label
+  const item = (href: string, label: string, icon: string, current: boolean, count = 0, dot = false) => {
+    const full = count ? `${label}, ждут вас: ${count}` : dot ? `${label}, есть новое` : label
     return (
       <a className="nav-item" href={href} aria-current={current ? 'page' : undefined} aria-label={full} title={collapsed ? full : undefined}>
         <span className="nav-icon" aria-hidden="true">
@@ -50,6 +52,7 @@ export function Menu({ rooms, place, open, collapsed, onClose, onToggle }: Props
             {count}
           </span>
         )}
+        {dot && <span className="news-dot nav-dot" aria-hidden="true" title="новое" />}
       </a>
     )
   }
@@ -86,7 +89,11 @@ export function Menu({ rooms, place, open, collapsed, onClose, onToggle }: Props
       )}
       {item('#/new', 'Новая комната', '+', place === 'new')}
       {item('#/paste', 'Вставить ссылку', '⇲', place === 'paste')}
-      <div className="nav-foot">{item('#/settings', 'Настройки', '⚙', place === 'settings')}</div>
+      <div className="nav-foot">
+        {item('#/settings', 'Настройки', '⚙', place === 'settings')}
+        {item('#/help', 'Справка', '?', place === 'help')}
+        {item('#/news', 'Что нового', '★', place === 'news', 0, fresh)}
+      </div>
     </nav>
   )
 }

@@ -207,7 +207,7 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
           <LotStatusLine room={room} lot={l} now={now} />
         </p>
         <h2 className="event-title">{l.title}</h2>
-        <StepsBar steps={lotSteps({ status: out.status, court: l.court })} />
+        <StepsBar steps={lotSteps({ status: out.status, court: l.court })} help="lot" />
         <p className="lot-best">
           <span className="lot-best-value">{sum(top.amount)}</span>
           <span className="lot-best-who">{top.label}</span>

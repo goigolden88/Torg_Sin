@@ -116,7 +116,7 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           <StatusLine event={event} now={now} />
         </p>
         <h2 className="event-title">{event.condition}</h2>
-        <StepsBar steps={eventSteps(event, now)} />
+        <StepsBar steps={eventSteps(event, now)} help="pool" />
         <Chances event={event} />
         <ChanceChart room={room} event={event} now={now} />
         <p className="event-basis">{basisLine(event, room.currency)}</p>
