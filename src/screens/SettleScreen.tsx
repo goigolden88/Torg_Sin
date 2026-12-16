@@ -1,12 +1,13 @@
-// Экран «Расчёт» комнаты (этап 5, Р-07, Р-32): свои три числа с основанием (итог, ждёт окончательности,
-// в игре), «Вы должны» с «Перевёл» и «Вам должны» с «Получил» (из подсказки «кто кому» сервера), строка
-// режима «кто кому» (ведущему — «Изменить», пока правила разрешают), переводы комнаты с состоянием и
-// кнопками по правам (checkAnswer, checkRevoke), таблица всех участников (на телефоне — карточками).
+// Экран «Расчёт» комнаты (этап 5, Р-07, Р-32; вид «портфель» — Р-50, #174): сверху свой итог крупно с
+// основанием, под ним «ждёт окончательности» и «в игре»; «Кто кому» — карточками по человеку (partyCards):
+// «Вы → Боря» с «Перевёл», «Вера → вам» с «Получил» или — на её «Перевёл» — «Получил» / «Не получал»; строка
+// режима «кто кому» (ведущему — «изменить», пока правила разрешают); переводы комнаты с состоянием и
+// кнопками по правам (checkAnswer, checkRevoke); участники по итогу (на телефоне — карточками).
 // В комнате на очки — «Таблица очков»: участники по убыванию итога, без переводов и кнопок. Свод — из
 // ответа комнаты (useRoom, раз в 5 с); сервер без свода — «Расчёта на этом сервере пока нет». Каждое
 // действие — окном подтверждения с синхронным замком и номером запроса (Р-13); Enter отправляет, Esc
 // закрывает. Колонки — как у события: .event-main и .event-side, от 1280 px — рядом. Полученные лоты (Р-38) —
-// «Долги по лотам» с основанием «лот „…“»; решённые выборы (Р-39) — «Долги по выборам» с основанием «выбор „…“».
+// «Долги по лотам», решённые выборы (Р-39) — «Долги по выборам»: оба свёрнуты под «Откуда цифры».
 // Пари на обещание (Р-44) — блок «Обещания»: «Вы обещали» с «Исполнил», «Вам обещали» с «Получил» / «Не получил»
 import { useCallback, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
 import { answerTransfer, changeSettleMode, createTransfer, markPromise, type PromiseAct, type Result, type TransferAct } from '../api'
@@ -21,6 +22,7 @@ import { ChatButton } from './ChatButton'
 import { mayCallChat } from './memberParts'
 import { choiceDebtLine, choiceDebtsOf, choiceHref, type ChoiceDebt } from './choiceParts'
 import { nameOf } from './eventParts'
+import { Fold } from './Fold'
 import { lotDebtLine, lotDebts, lotHref, type LotDebt } from './lotParts'
 import {
   amountText,
@@ -33,11 +35,13 @@ import {
   modeChange,
   modeLabel,
   MODES,
-  memberNumbers,
-  myDebts,
   myPromises,
   nothingFinal,
+  partyAction,
+  partyCards,
   pendingDisputes,
+  pendingText,
+  portfolio,
   PROMISE_STATUS,
   promiseButtons,
   signedSum,
@@ -45,6 +49,8 @@ import {
   TRANSFER_STATUS,
   transferButtons,
   type Debt,
+  type NumberPart,
+  type PartyCard,
   type PromiseButton,
   type TransferButton,
 } from './settleParts'
@@ -97,9 +103,11 @@ export function SettleScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (r
   const empty = nothingFinal(s)
   const waiting = pendingDisputes(savedEvents(room), savedOffers(room))
   const mine = s.members.find((m) => m.memberId === me)
-  const numbers = mine ? memberNumbers(mine, room.currency) : null
-  const debts = myDebts(s, me)
+  const numbers = mine ? portfolio(mine, room.currency) : null
+  const cards = partyCards(s, me)
   const change = modeChange(s, room, me)
+  const lotList = lotDebts(room, lots, now)
+  const choiceList = choiceDebtsOf(choices, now)
 
   return (
     <div className="card event settle">
@@ -111,66 +119,54 @@ export function SettleScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (r
         {sync.state === 'fail' && <p className="error">{sync.text}</p>}
 
         {empty ? (
-          <section className="settle-mine" aria-label="Пока считать нечего">
+          <section className="settle-top" aria-label="Пока считать нечего">
             <p className="outcome-head">Пока считать нечего: окончательных событий и пари нет</p>
             {waiting > 0 && <p className="hint">Ждут окончательности — {waiting}</p>}
           </section>
         ) : (
-          <section className="settle-mine" aria-label="Ваш расчёт">
-            <h3>{points ? 'Ваши очки' : 'Ваш расчёт'}</h3>
-            {numbers && (
-              <ul className="settle-numbers">
-                <li>
-                  <span className="hint">Итог</span>
-                  <span className={mine && mine.total.amount > 0 ? 'win' : mine && mine.total.amount < 0 ? 'loss' : ''}>{numbers.total}</span>
-                </li>
-                <li>
-                  <span className="hint">Ждёт окончательности</span>
-                  <span>{numbers.pending}</span>
-                </li>
-                <li>
-                  <span className="hint">В игре</span>
-                  <span>{numbers.inPlay}</span>
-                </li>
+          numbers && <Portfolio numbers={numbers} points={points} />
+        )}
+
+        {/* Режим «кто кому» — и до окончательных: ведущий может выбрать его заранее */}
+        {!points && (
+          <section className="settle-who" aria-label="Кто кому">
+            <h3>Кто кому</h3>
+            <ModeLine settlement={s} change={change} online={online} onChange={() => setAsk({ kind: 'mode' })} />
+            {!empty && cards.length > 0 && (
+              <ul className="party-list">
+                {cards.map((c) => (
+                  <Party
+                    key={c.dir + c.other}
+                    card={c}
+                    room={room}
+                    ids={s.members.map((m) => m.memberId)}
+                    online={online}
+                    onDebt={(kind, debt) => setAsk({ kind, debt })}
+                    onTransfer={(transfer, button) => setAsk({ kind: 'act', transfer, button })}
+                  />
+                ))}
               </ul>
             )}
-            {!points && (
-              <>
-                {debts.owe.length > 0 && (
-                  <DebtList
-                    label="Вы должны"
-                    debts={debts.owe}
-                    room={room}
-                    button="Перевёл"
-                    online={online}
-                    onPress={(debt) => setAsk({ kind: 'send', debt })}
-                  />
-                )}
-                {debts.owed.length > 0 && (
-                  <DebtList
-                    label="Вам должны"
-                    debts={debts.owed}
-                    room={room}
-                    button="Получил"
-                    online={online}
-                    onPress={(debt) => setAsk({ kind: 'receive', debt })}
-                  />
-                )}
-                {s.suggestions.length === 0 ? (
-                  <p className="ok">Все в расчёте: переводить нечего</p>
-                ) : (
-                  debts.owe.length === 0 && debts.owed.length === 0 && <p className="ok">Вы в расчёте: вам переводить нечего</p>
-                )}
-                {!online && (debts.owe.length > 0 || debts.owed.length > 0) && <p className="hint">Действия — когда есть связь с сервером.</p>}
-              </>
-            )}
+            {!empty &&
+              (s.suggestions.length === 0 ? (
+                <p className="ok">Все в расчёте: переводить нечего</p>
+              ) : (
+                cards.length === 0 && <p className="ok">Вы в расчёте: вам переводить нечего</p>
+              ))}
+            {!online && !empty && cards.length > 0 && <p className="hint">Действия — когда есть связь с сервером.</p>}
           </section>
         )}
 
         <Promises room={room} settlement={s} online={online} onAct={(promise, button) => setAsk({ kind: 'promise', promise, button })} />
-        <LotDebts room={room} debts={lotDebts(room, lots, now)} />
-        <ChoiceDebts room={room} debts={choiceDebtsOf(choices, now)} />
-        {!points && <ModeLine settlement={s} change={change} online={online} onChange={() => setAsk({ kind: 'mode' })} />}
+        {(lotList.length > 0 || choiceList.length > 0) && (
+          <section className="settle-source" aria-label="Откуда цифры">
+            <Fold title="Откуда цифры">
+              <p className="hint">Полученные лоты и решённые выборы — уже в итоге и «кто кому».</p>
+              <LotDebts room={room} debts={lotList} />
+              <ChoiceDebts room={room} debts={choiceList} />
+            </Fold>
+          </section>
+        )}
         {mayCallChat(room) && (
           <ChatButton
             room={room}
@@ -214,38 +210,83 @@ export function SettleScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (r
   )
 }
 
-// «Вы должны: Петя — 300 ₽ [Перевёл]» / «Вам должны: Аня — 900 ₽ [Получил]»
-function DebtList({
-  label,
-  debts,
-  room,
-  button,
-  online,
-  onPress,
-}: {
-  label: string
-  debts: Debt[]
-  room: SavedRoom
-  button: string
-  online: boolean
-  onPress: (debt: Debt) => void
-}) {
+// «Портфель»: итог крупно и «итог по 2 пари»; под ним «ждёт окончательности +200 ₽ по 1 пари» и «в игре
+// 500 ₽ по 1 событию» (Р-10: число — с основанием)
+function Portfolio({ numbers, points }: { numbers: { total: NumberPart; pending: NumberPart; inPlay: NumberPart }; points: boolean }) {
+  const { total, pending, inPlay } = numbers
   return (
-    <div className="settle-debts" role="group" aria-label={label}>
-      <p className="settle-debts-head">{label}:</p>
-      <ul>
-        {debts.map((d) => (
-          <li key={d.other} className="settle-debt">
-            <span>
-              {nameOf(room, d.other)} — <strong>{sumText(d.amount, room.currency)}</strong>
-            </span>
-            <button className="button" type="button" onClick={() => onPress(d)} disabled={!online}>
-              {button}
-            </button>
-          </li>
-        ))}
+    <section className="settle-top" aria-label={points ? 'Ваши очки' : 'Ваш расчёт'}>
+      <p className="settle-total">
+        <span className={'settle-big ' + total.tone}>{total.sum}</span> <span className="hint">{total.basis ? `итог ${total.basis}` : 'итог'}</span>
+      </p>
+      <ul className="settle-numbers">
+        <li>
+          <span className="hint">ждёт окончательности</span> <strong className={pending.tone}>{pending.sum}</strong>
+          {pending.basis && <span className="hint"> {pending.basis}</span>}
+        </li>
+        <li>
+          <span className="hint">в игре</span> <strong>{inPlay.sum}</strong>
+          {inPlay.basis && <span className="hint"> {inPlay.basis}</span>}
+        </li>
       </ul>
-    </div>
+    </section>
+  )
+}
+
+// Карточка «кто кому»: «Вы → Боря · 300 ₽ [Перевёл]» / «Вера → вам · 500 ₽ [Получил]»; ждущие ответа переводы
+// между вами — строкой «Вера отметил(а) «Перевёл» 400 ₽ · время» и кнопками по правам («Получил» / «Не получал»
+// получателю, «Отозвать» отправителю). Ждёт вашего ответа — рамкой цвета предупреждения
+function Party({
+  card,
+  room,
+  ids,
+  online,
+  onDebt,
+  onTransfer,
+}: {
+  card: PartyCard
+  room: SavedRoom
+  ids: readonly string[] // участники свода — для проверки прав, как у «Переводов»
+  online: boolean
+  onDebt: (kind: 'send' | 'receive', debt: Debt) => void
+  onTransfer: (t: TransferView, b: TransferButton) => void
+}) {
+  const name = nameOf(room, card.other)
+  const action = partyAction(card)
+  const waitsMe = card.dir === 'in' && card.pending.length > 0
+  return (
+    <li className={'party' + (waitsMe ? ' waits' : '')}>
+      <p className="party-head">
+        <span className="party-who">{card.dir === 'out' ? `Вы → ${name}` : `${name} → вам`}</span>
+        {card.debt > 0 && <strong className="party-sum">{sumText(card.debt, room.currency)}</strong>}
+      </p>
+      {card.pending.map((t) => {
+        const buttons = transferButtons(t, room.memberId, { currency: room.currency, members: ids })
+        return (
+          <div key={t.id} className="party-transfer">
+            <p className="hint">
+              {pendingText(card, t, name, room.currency)} · {formatDateTime(t.at)}
+            </p>
+            {buttons.length > 0 && (
+              <div className="party-buttons">
+                {buttons.map((b) => (
+                  <button key={b.act} className={b.act === 'receive' ? 'button' : 'button secondary'} type="button" onClick={() => onTransfer(t, b)} disabled={!online}>
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {action && (
+        <div className="party-buttons">
+          <button className="button" type="button" onClick={() => onDebt(action, { other: card.other, amount: card.debt })} disabled={!online}>
+            {action === 'send' ? 'Перевёл' : 'Получил'}
+          </button>
+        </div>
+      )}
+    </li>
   )
 }
 
@@ -355,29 +396,28 @@ function ChoiceDebts({ room, debts }: { room: SavedRoom; debts: ChoiceDebt[] }) 
   )
 }
 
-// Строка режима «кто кому» всем; ведущему — «Изменить», пока правила разрешают; после переводов —
-// пояснение, когда режим снова меняется
+// Режим «кто кому» строкой под заголовком: «По ставкам — каждый платит тому, кому проиграл»; ведущему —
+// ссылкой «изменить ›», пока правила разрешают; после переводов — пояснение, когда режим снова меняется
 function ModeLine({ settlement, change, online, onChange }: { settlement: SettlementView; change: 'can' | 'locked' | 'none'; online: boolean; onChange: () => void }) {
   return (
     <div className="settle-mode">
-      <p>
-        <span className="hint">Кто кому: </span>
-        {modeLabel(settlement.mode)}
+      <p className="settle-mode-line">
+        <span className="hint">{modeLabel(settlement.mode)}</span>
+        {change === 'can' && (
+          <button className="settle-mode-link" type="button" onClick={onChange} disabled={!online}>
+            изменить ›
+          </button>
+        )}
       </p>
-      {change === 'can' && (
-        <button className="button secondary" type="button" onClick={onChange} disabled={!online}>
-          Изменить
-        </button>
-      )}
       {change === 'locked' && <p className="hint">{MODE_LOCKED_NOTE}.</p>}
     </div>
   )
 }
 
-// Все участники: имя, итог, ждёт окончательности, в игре, баланс после переводов (в очках — без
-// баланса, по убыванию итога). На телефоне — карточками (.payouts), шире — таблицей
+// Участники по итогу (#174; равные — по порядку входа): имя, итог, ждёт окончательности, в игре, баланс
+// после переводов (в очках — без баланса). На телефоне — карточками (.payouts), шире — таблицей
 function MembersTable({ room, settlement, points }: { room: SavedRoom; settlement: SettlementView; points: boolean }) {
-  const members = points ? byTotal(settlement.members) : settlement.members
+  const members = byTotal(settlement.members)
   const cell = (amount: string, basis: string) => (
     <>
       <span>{amount}</span>
@@ -386,8 +426,8 @@ function MembersTable({ room, settlement, points }: { room: SavedRoom; settlemen
   )
   const tone = (n: number) => (n > 0 ? 'win' : n < 0 ? 'loss' : '')
   return (
-    <section className="payouts-box" aria-label="Все участники">
-      <h3>Все участники</h3>
+    <section className="payouts-box" aria-label="Участники по итогу">
+      <h3>Участники по итогу</h3>
       {!points && <p className="hint">Баланс — итог с переводами: плюс — участнику должны, минус — он должен.</p>}
       <table className="payouts settle-table">
         <thead>

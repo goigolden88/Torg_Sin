@@ -236,8 +236,9 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     await noScroll(veraPhone, 'Комната: лот ждёт суда')
     await veraPhone.shot('165a-komnata-lot-v-sude')
 
-    // «Расчёт»: долг по лоту с основанием
+    // «Расчёт»: долг по лоту с основанием — под свёрнутым «Откуда цифры» (#174)
     await genaPhone.goto(`${SITE}#/room/${room.roomId}/settle`)
+    await genaPhone.press('Откуда цифры')
     await genaPhone.waitIn('section[aria-label="Долги по лотам"]', 'Гена (вы) → Боря: 1 500 ₽ — лот „Велосипед «Кама»“')
     await genaPhone.waitText('по 1 лоту')
     await noScroll(genaPhone, '«Расчёт» с лотом')

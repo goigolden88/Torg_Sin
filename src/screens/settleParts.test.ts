@@ -8,11 +8,14 @@ import {
   memberNumbers,
   modeChange,
   modeLabel,
-  myDebts,
   myPromises,
   myTotalLine,
   nothingFinal,
+  partyAction,
+  partyCards,
   pendingDisputes,
+  pendingText,
+  portfolio,
   PROMISE_STATUS,
   promiseButtons,
   signedSum,
@@ -115,12 +118,61 @@ describe('числа с основанием', () => {
     expect(myTotalLine(settlement, 'A', 'RUB')).toBe(`Ваш итог: +600${N}₽ по 5 событиям и пари`)
     expect(myTotalLine(settlement, 'чужой', 'RUB')).toBe(`Ваш итог: 0${N}₽`)
   })
+
+  it('«портфель»: сумма и основание порознь, цвет по знаку; в игре — без цвета', () => {
+    const m = member('A', {
+      total: { amount: 60000, events: 0, offers: 2 },
+      pending: { amount: -20000, events: 0, offers: 1 },
+      inPlay: { amount: 50000, events: 1, offers: 0 },
+    })
+    expect(portfolio(m, 'RUB')).toEqual({
+      total: { sum: `+600${N}₽`, basis: 'по 2 пари', tone: 'win' },
+      pending: { sum: `−200${N}₽`, basis: 'по 1 пари', tone: 'loss' },
+      inPlay: { sum: `500${N}₽`, basis: 'по 1 событию', tone: '' },
+    })
+    expect(portfolio(member('B'), 'RUB').total).toEqual({ sum: `0${N}₽`, basis: '', tone: '' })
+  })
 })
 
 describe('долги и карточка комнаты', () => {
-  it('вы должны / вам должны — из подсказки', () => {
-    expect(myDebts(settlement, 'A')).toEqual({ owe: [{ other: 'P', amount: 30000 }], owed: [{ other: 'V', amount: 90000 }] })
-    expect(myDebts(settlement, 'P')).toEqual({ owe: [], owed: [{ other: 'A', amount: 30000 }] })
+  it('«кто кому» карточками: из подсказки, сначала «вы →», потом «→ вам»', () => {
+    expect(partyCards(settlement, 'A')).toEqual([
+      { dir: 'out', other: 'P', debt: 30000, pending: [] },
+      { dir: 'in', other: 'V', debt: 90000, pending: [] },
+    ])
+    expect(partyCards(settlement, 'P')).toEqual([{ dir: 'in', other: 'A', debt: 30000, pending: [] }])
+    expect(partyCards({ ...settlement, suggestions: [] }, 'A')).toEqual([])
+  })
+
+  it('«кто кому»: перевод «ждёт подтверждения» — в карточку той же пары; перевёл всё — карточка остаётся', () => {
+    const sent = transfer({ id: 'T2', from: 'V', to: 'A', amount: 40000 })
+    const s = {
+      ...settlement,
+      suggestions: [{ from: 'V', to: 'A', amount: 50000 }],
+      transfers: [sent, transfer({ id: 'T3', from: 'V', to: 'A', status: 'received' }), transfer({ id: 'T4', from: 'P', to: 'V' })],
+    }
+    expect(partyCards(s, 'A')).toEqual([{ dir: 'in', other: 'V', debt: 50000, pending: [sent] }])
+    expect(partyCards(s, 'V')).toEqual([
+      { dir: 'out', other: 'A', debt: 50000, pending: [sent] },
+      { dir: 'in', other: 'P', debt: 0, pending: [s.transfers[2]] },
+    ])
+    const all = { ...s, suggestions: [] }
+    expect(partyCards(all, 'A')).toEqual([{ dir: 'in', other: 'V', debt: 0, pending: [sent] }])
+  })
+
+  it('кнопка долга: должнику «Перевёл»; получателю «Получил», пока нет ждущего ответа перевода', () => {
+    const t = transfer({ from: 'V', to: 'A' })
+    expect(partyAction({ dir: 'out', other: 'P', debt: 30000, pending: [] })).toBe('send')
+    expect(partyAction({ dir: 'out', other: 'P', debt: 30000, pending: [t] })).toBe('send')
+    expect(partyAction({ dir: 'out', other: 'P', debt: 0, pending: [t] })).toBeNull()
+    expect(partyAction({ dir: 'in', other: 'V', debt: 90000, pending: [] })).toBe('receive')
+    expect(partyAction({ dir: 'in', other: 'V', debt: 50000, pending: [t] })).toBeNull()
+  })
+
+  it('строка перевода в карточке', () => {
+    const t = transfer({ from: 'V', to: 'A', amount: 40000 })
+    expect(pendingText({ dir: 'in', other: 'V', debt: 0, pending: [t] }, t, 'Вера', 'RUB')).toBe(`Вера отметил(а) «Перевёл» 400${N}₽`)
+    expect(pendingText({ dir: 'out', other: 'A', debt: 0, pending: [t] }, t, 'Аня', 'RUB')).toBe(`Вы отметили «Перевёл» 400${N}₽ — ждёт «Получил»`)
   })
 
   it('карточка: по балансу; ноль, нет свода, очки — ничего', () => {

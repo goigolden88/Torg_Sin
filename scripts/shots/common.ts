@@ -500,7 +500,8 @@ export type Placement = {
   gapLeft: number
   gapRight: number
   list: boolean
-  back: boolean
+  back: boolean // видна ссылка «Назад» (экран спора)
+  close: boolean // видна ссылка «Закрыть» (форма «Новый спор», #172)
   scroll: number
   inside: boolean
   table: boolean
@@ -530,13 +531,15 @@ export const PLACEMENT = `(() => {
     return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width) }
   }
   const cols = card.querySelectorAll('.form-col')
+  const link = (text) => [...card.querySelectorAll('a')].some((a) => a.offsetParent !== null && a.innerText.includes(text))
   return {
     card: Math.round(box.width),
     room: Math.round(room),
     gapLeft: Math.round(box.left - navRight),
     gapRight: Math.round(page - box.right),
     list: document.querySelector('.rooms .list').offsetParent !== null,
-    back: [...card.querySelectorAll('a')].some((a) => a.offsetParent !== null && a.innerText.includes('Назад')),
+    back: link('Назад'),
+    close: link('Закрыть'),
     scroll: document.documentElement.scrollWidth - page,
     inside: parts.every((r) => r.left >= own.left - 0.5 && r.right <= own.right + 0.5),
     table: !row || getComputedStyle(row).display === 'table-row',
@@ -546,6 +549,26 @@ export const PLACEMENT = `(() => {
     position: rect(card.querySelector('section[aria-label="Ваша позиция"]')),
   }
 })()`
+
+// Замер (правила вёрстки, п. 11; #174): у видимых элементов selector надпись не вылезает из своего блока и
+// блок не за краем окна; кнопки в каждом ряду rows — одной высоты. Ответ — найденное словами (пусто — всё влезло)
+export function fits(selector: string, rows: string): string {
+  return `(() => {
+    const out = []
+    const say = (el) => el.innerText.replace(/\\s+/g, ' ').trim().slice(0, 50)
+    for (const el of document.querySelectorAll(${JSON.stringify(selector)})) {
+      if (el.offsetParent === null) continue
+      const r = el.getBoundingClientRect()
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) out.push('вылезает: «' + say(el) + '»')
+      if (r.left < -0.5 || r.right > innerWidth + 0.5) out.push('за краем окна: «' + say(el) + '»')
+    }
+    for (const row of document.querySelectorAll(${JSON.stringify(rows)})) {
+      const heights = [...row.querySelectorAll('button')].filter((b) => b.offsetParent !== null).map((b) => Math.round(b.getBoundingClientRect().height))
+      if (new Set(heights).size > 1) out.push('кнопки ряда разной высоты: «' + say(row) + '» ' + heights.join(', '))
+    }
+    return out
+  })()`
+}
 
 // Комната (#169): лента споров вместо списков «События · Пари · Лоты · Выбор»; число прошедшего — у вкладки «История»
 export const FEED = '.dispute-feed'
