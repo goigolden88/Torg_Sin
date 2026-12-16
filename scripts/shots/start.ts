@@ -59,14 +59,17 @@ export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startS
   await friend.waitText('Дача 2026')
   await friend.shot('10-moi-komnaty-druga')
   // Сервер комнаты — из ссылки; «Настройки» друга остались по умолчанию
+  // («Сервер» в «Настройках» свёрнут — #175)
   await friend.goto(SITE + '#/settings')
+  await friend.press('Адрес и пароль компании')
   await friend.waitText('Сейчас: https://torg-sin.goigolden88.workers.dev')
   await friend.shot('11-nastroyki-druga')
 
   // Ещё одна заявка — ведущий отклоняет
   const other = await Device.open(cdp, size, 'другой друг')
   await other.goto(invite)
-  await other.waitText('Вход в комнату')
+  // Полный заголовок: «Вход в комнату» в шапке телефона есть и до ответа сервера, поля имени ещё нет (#186)
+  await other.waitText('Вход в комнату „Дача 2026“, ведущий — Аня')
   await other.fill('Ваше имя в комнате', 'Вера')
   await other.press('Попроситься')
   await other.waitText('Ждём, пока ведущий впустит')

@@ -88,8 +88,8 @@ const room = (now: number, extra: object) => ({
 })
 
 // Комната с делами: суд (вы в составе), «Перевёл» вам от Веры, пари вам от Веры; ваша ставка на событии и
-// на лоте — приём кончается сегодня
-function busy(now: number) {
+// на лоте — приём кончается сегодня. Берёт и часть help (#175): «Как это работает?» у события, пари и лота
+export function busy(now: number) {
   const court = {
     seed: '5eed',
     drawnAt: now - DAY,
@@ -214,7 +214,7 @@ function stale(now: number) {
   return room(now, { id: 'R2', name: 'Работа', savedAt: now - 40 * DAY, syncedAt: synced, events: [e], settlement: settlement({}) })
 }
 
-async function withRooms(cdp: Cdp, size: Size, name: string, rooms: (now: number) => object[]): Promise<Device> {
+export async function withRooms(cdp: Cdp, size: Size, name: string, rooms: (now: number) => object[]): Promise<Device> {
   const device = await Device.open(cdp, size, name)
   await device.goto(SITE + '#/')
   await device.waitText('Комнат пока нет')

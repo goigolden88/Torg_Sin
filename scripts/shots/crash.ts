@@ -33,6 +33,6 @@ export async function crash(cdp: Cdp, size: Size) {
   await device.shot('42-oshibka-ekrana')
   // Другой раздел — открывается: перехват не держит ошибку после смены адреса
   await device.goto(SITE + '#/settings')
-  await device.waitText('Сейчас:')
+  await device.waitText('Это устройство')
   if (await device.eval<boolean>(`document.body.innerText.includes('Что-то пошло не так')`)) throw new Error('После смены раздела осталась ошибка')
 }

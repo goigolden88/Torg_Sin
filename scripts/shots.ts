@@ -50,12 +50,14 @@ import { courts } from './shots/courts.ts'
 import { crash } from './shots/crash.ts'
 import { eventWidth } from './shots/event-width.ts'
 import { feed } from './shots/feed.ts'
+import { help } from './shots/help.ts'
 import { history } from './shots/history.ts'
 import { host } from './shots/host.ts'
 import { known } from './shots/known.ts'
 import { layout } from './shots/layout.ts'
 import { lots } from './shots/lots.ts'
 import { members } from './shots/members.ts'
+import { news } from './shots/news.ts'
 import { noGuarantor } from './shots/no-guarantor.ts'
 import { offerOutcomes } from './shots/offer-outcomes.ts'
 import { offers } from './shots/offers.ts'
@@ -64,6 +66,7 @@ import { pace } from './shots/pace.ts'
 import { pasteLink } from './shots/paste-link.ts'
 import { points } from './shots/points.ts'
 import { promises } from './shots/promises.ts'
+import { settings } from './shots/settings.ts'
 import { settle } from './shots/settle.ts'
 import { scenario } from './shots/start.ts'
 import { subjects } from './shots/subjects.ts'
@@ -298,6 +301,21 @@ const SCENARIOS: Scenario[] = [
     name: 'summary',
     about: '«Сводка» по копиям комнат: с делами (порядок по сроку, баланс по валютам, «Скоро закроется», счётчики в меню), пустая, со старой комнатой (S1–S3)',
     perSize: (c, size) => summary(c.cdp, size),
+  },
+  {
+    name: 'settings',
+    about: '«Настройки» по группам: внешний вид, это устройство (комната → «Участники»), сервер свёрнут и раскрыт, о приложении (G1–G3)',
+    perSize: (c, size) => settings(c.cdp, size),
+  },
+  {
+    name: 'help',
+    about: '«Справка»: разделы чипами, шаги, пример, подраздел раскрыт; «Как это работает?» у события, пари и лота — свой раздел (H1–H3)',
+    perSize: (c, size) => help(c.cdp, size),
+  },
+  {
+    name: 'news',
+    about: '«Что нового»: свежая установка без точки, после обновления — точка в меню и «Настройках», открыли — «новое» и точки нет (W1–W2)',
+    perSize: (c, size) => news(c.cdp, size),
   },
   {
     name: 'layout',
