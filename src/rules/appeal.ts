@@ -220,6 +220,21 @@ export function checkAppeal(
   return null
 }
 
+// Отказы «кто подаёт» — о самом участнике, а не о споре
+const WHO_ERRORS: readonly string[] = [NOT_BETTOR, AGREED_BETTOR, NOT_SIDE]
+
+// Может ли кто-нибудь подать апелляцию на now (#193): перебор участников комнаты той же проверкой
+// checkAppeal, без своих условий. null — может хоть один; иначе — почему никто: отказ о споре (подана,
+// окончательный, утверждён согласием, не утверждён, некому судить — NO_JUDGES), он у всех, кто прошёл
+// «кто подаёт», один; такого нет — отказ «кто подаёт» первого участника. Полоса шагов, «Апелляции нет»
+// и строка срока спрашивают её, а не каждый свою проверку
+export function appealBlock(t: CourtTarget, existing: CourtCase | null, room: CourtRoom, now: number): string | null {
+  const errors = [...new Set(room.members.map((m) => m.id))].map((m) => checkAppeal(t, existing, m, '-', room, now))
+  if (errors.includes(null)) return null
+  const refused = errors as string[]
+  return refused.find((e) => !WHO_ERRORS.includes(e)) ?? refused[0] ?? (t.kind === 'offer' ? NOT_SIDE : NOT_BETTOR)
+}
+
 // Присоединиться: тот, кто мог бы подать, кроме подавшего; один раз; до решения суда
 export function checkJoin(t: CourtTarget, c: CourtCase | null, memberId: string, now: number): string | null {
   if (!c?.appeal) return NO_APPEAL

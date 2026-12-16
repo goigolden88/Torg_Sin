@@ -33,6 +33,7 @@ import {
   SEAT_TIME,
   VOTED,
   VOTED_NO_REPLACE,
+  appealBlock,
   caseOf,
   checkAppeal,
   checkCourtDraw,
@@ -281,6 +282,41 @@ describe('подать апелляцию (checkAppeal)', () => {
     expect(courtCandidates(ev(log), courtRoom(members), FILED)).toEqual([])
     expect(checkAppeal(ev(log), null, 'B', REASON, courtRoom(members), FILED)).toBe(NO_JUDGES)
     expect(NO_JUDGES).toBe('В комнате некому судить: все участники заинтересованы')
+  })
+})
+
+describe('может ли кто-нибудь подать апелляцию (appealBlock, #193)', () => {
+  // Комната из трёх: ставили все — ведущий H, автор A и B
+  const SMALL = ['H', 'A', 'B']
+  const smallLog = [...roomLog(SMALL), created(), bet('A', '1', 300), bet('B', '2', 100), bet('H', '2', 100), propose('A', '1')]
+
+  it('все участники заинтересованы — никто: некому судить', () => {
+    expect(appealBlock(ev(smallLog), null, courtRoom(SMALL), FILED)).toBe(NO_JUDGES)
+  })
+
+  it('есть незаинтересованный — может ставивший (та же проверка checkAppeal)', () => {
+    expect(appealBlock(ev(), null, ROOM, FILED)).toBeNull()
+    expect(checkAppeal(ev(), null, 'B', '-', ROOM, FILED)).toBeNull()
+  })
+
+  it('впустили нового участника после утверждения — снова может; до его входа — никто', () => {
+    const room = courtRoom([...SMALL, 'D'], { D: FILED })
+    expect(appealBlock(ev(smallLog), null, room, FILED - 1)).toBe(NO_JUDGES)
+    expect(appealBlock(ev(smallLog), null, room, FILED)).toBeNull()
+  })
+
+  it('апелляция подана, исход окончательный, утверждён согласием или ещё не утверждён — никто', () => {
+    expect(appealBlock(ev(), poolCase([filed('B', FILED)]), ROOM, FILED + 1)).toBe(APPEAL_EXISTS)
+    expect(appealBlock(ev(), null, ROOM, APPROVED + FINAL_TIME)).toBe(FINAL)
+    const agreed = [...POOL, agree('B', P + HOUR), agree('C', P + 2 * HOUR)]
+    expect(appealBlock(ev(agreed), null, ROOM, P + 3 * HOUR)).toBe(AGREED_FINAL)
+    expect(appealBlock(ev(), null, ROOM, P + HOUR)).toBe(NOT_APPROVED)
+  })
+
+  it('пари втроём с гарантом — никто; в комнате есть ещё участники — может сторона', () => {
+    const three: CourtRoom = { hostId: 'h', members: ['a', 'b', 'h'].map((m) => ({ id: m, addedAt: 0 })) }
+    expect(appealBlock(of(), null, three, DECIDED + 1)).toBe(NO_JUDGES)
+    expect(appealBlock(of(), null, OFFER_ROOM, DECIDED + 1)).toBeNull()
   })
 })
 
