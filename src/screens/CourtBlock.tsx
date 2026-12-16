@@ -13,6 +13,7 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { fileAppeal, joinAppeal, judgeCourt, replaceJuror, type CourtKind, type Result } from '../api'
 import {
+  appealBlock,
   appealReason,
   checkAppeal,
   checkCourtVote,
@@ -96,8 +97,10 @@ export function CourtBlock({
   const times = viewTimes(dispute.kind === 'event' ? dispute.event : dispute.kind === 'lot' ? dispute.lot : dispute.offer)
   const seatSpan = spanText(times.court) // на голос у места — срок суда
 
-  const appealError = checkAppeal(dispute, c, me, '-', courtRoom, now)
-  const mayAppeal = appealError === null
+  const mayAppeal = checkAppeal(dispute, c, me, '-', courtRoom, now) === null
+  // Подать некому, потому что судить некому (appealBlock — та же функция, что у полосы шагов и строки
+  // срока, #193): «Апелляции нет» видят все, а не только ставившие
+  const noJudges = appealBlock(dispute, c, courtRoom, now) === NO_JUDGES
   const mayJoin = checkJoin(dispute, c, me, now) === null
   const state = c ? courtState(c, now) : null
   const decision = c ? courtVerdict(c, now) : null
@@ -186,7 +189,7 @@ export function CourtBlock({
   }
 
   const a = c?.appeal ?? null
-  const showAppeal = !!a || mayAppeal || appealError === NO_JUDGES
+  const showAppeal = !!a || mayAppeal || noJudges
   if (!showAppeal && !c) return null
 
   return (
@@ -212,7 +215,7 @@ export function CourtBlock({
                 </div>
               )}
             </>
-          ) : appealError === NO_JUDGES ? (
+          ) : noJudges ? (
             <>
               <h4>Апелляция</h4>
               <p className="hint">Апелляции нет: все участники заинтересованы.</p>

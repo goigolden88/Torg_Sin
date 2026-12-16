@@ -152,7 +152,10 @@ export async function pace(cdp: Cdp, size: Size, startServer: ServerModule['star
     shift += 2 * HOUR + 60_000 // срок возражения прошёл — исход утверждён без возражений
     await host.reload()
     await host.waitText('Утверждён „Да“ — без возражений')
-    await host.waitText('если до неё нет апелляции')
+    // В комнате двое, ставили оба — судить некому, подать апелляцию некому (#193, Р-53): срок без оговорки
+    await host.waitText('Апелляции нет: все участники заинтересованы.')
+    const deadline = await host.waitIn('.outcome', 'Окончательно ')
+    if (deadline.includes('если до неё нет апелляции')) throw new Error('«Пицца»: подать апелляцию некому, а срок — с оговоркой:\n' + deadline)
     await noScroll(host, 'Исход события в быстрой комнате, утверждён')
     await host.shot('132-iskhod-bystryy-utverzhden')
   } finally {

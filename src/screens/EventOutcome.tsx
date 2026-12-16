@@ -10,7 +10,7 @@
 // события (times, Р-35), не постоянные
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { agreeOutcome, decideOutcome, objectOutcome, proposeOutcome, voteOutcome, type Result } from '../api'
-import type { AppealTarget } from '../rules/appeal'
+import { appealBlock, type AppealTarget } from '../rules/appeal'
 import { formatCountdown, formatDateTime } from '../rules/date'
 import {
   betOn,
@@ -33,7 +33,7 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import type { SavedRoom } from '../store/db'
 import { CourtBlock } from './CourtBlock'
-import { courtCaseOf, eventState } from './courtParts'
+import { courtCaseOf, courtRoomOf, eventState } from './courtParts'
 import { Fold } from './Fold'
 import { money, nameOf } from './eventParts'
 import { spanText, viewTimes } from './paceParts'
@@ -210,6 +210,8 @@ export function EventOutcome({
   const dispute: AppealTarget = { kind: 'event', event: eventState(event, room.hostId) }
   const court = o ? courtCaseOf(event.id, o, room.hostId, event.times) : null
   const before = eventOutcome(dispute.event, now)?.approved?.outcome ?? null
+  // Может ли кто-нибудь подать апелляцию (appealBlock, #193): нет — строка срока без «если до неё нет апелляции»
+  const appealable = appealBlock(dispute, court, courtRoomOf(room), now) === null
   const label = (v: CourtVerdict) =>
     v.verdict === 'keep' ? `оставить „${before === null ? '' : title(before)}“` : v.verdict === 'cancel' ? 'отменить — вернуть ставки' : `изменить на „${'outcome' in v ? title(v.outcome) : ''}“`
   // Кнопка голоса суда — что было на самом деле (макет «Суд», #173): «оставить „Да“» — «Было „Да“»
@@ -222,7 +224,7 @@ export function EventOutcome({
     <section className="outcome" aria-label="Исход" onKeyDown={onKey}>
       <h3>Исход</h3>
       {o ? (
-        <OutcomeState room={room} event={event} o={o} now={now} title={title} />
+        <OutcomeState room={room} event={event} o={o} now={now} title={title} appealable={appealable} />
       ) : early ? (
         <p className="hint">
           Исход ожидается к {formatDateTime(event.expectedAt)}. Стал известен раньше — предложите его сейчас: приём ставок закроется.
@@ -353,12 +355,14 @@ function OutcomeState({
   o,
   now,
   title,
+  appealable,
 }: {
   room: SavedRoom
   event: EventView
   o: OutcomeView
   now: number
   title: (id: string) => string
+  appealable: boolean // кто-нибудь может подать апелляцию (appealBlock); нет — срок без оговорки
 }) {
   const who = (id: string) => nameOf(room, id) + (id === room.memberId ? ' (вы)' : '')
   const times = viewTimes(event)
@@ -388,7 +392,7 @@ function OutcomeState({
           {o.status === 'final' ? (
             <strong className="final">Окончательно.</strong>
           ) : o.finalAt ? (
-            `Окончательно ${formatDateTime(o.finalAt)}, если до неё нет апелляции.`
+            `Окончательно ${formatDateTime(o.finalAt)}${appealable ? ', если до неё нет апелляции' : ''}.`
           ) : o.appeal ? (
             'Подана апелляция — окончательно, когда решит суд.'
           ) : (

@@ -28,7 +28,7 @@ import type { SavedRoom } from '../store/db'
 import { CourtBlock } from './CourtBlock'
 import { courtRoomOf } from './courtParts'
 import { nameOf } from './eventParts'
-import { courtWhy, netsOf, offerCourt, offerState, promiseResultText, roomRolesOf, sideMember, who, winnerLabel, type OfferAsk } from './offerParts'
+import { courtWhy, netsOf, offerCourt, offerMayAppeal, offerState, promiseResultText, roomRolesOf, sideMember, who, winnerLabel, type OfferAsk } from './offerParts'
 import { capital, spanText, viewTimes } from './paceParts'
 import { settleHref } from './settleParts'
 
@@ -198,7 +198,7 @@ export function OfferOutcome({
   return (
     <section className="outcome" aria-label="Исход">
       <h3>Исход</h3>
-      <Head room={room} offer={offer} state={state} out={out} now={now} guarantor={guarantor} />
+      <Head room={room} offer={offer} state={state} out={out} now={now} guarantor={guarantor} appealable={offerMayAppeal(room, offer, now)} />
       <ul className="outcome-log" aria-label="Отметки сторон">
         {SIDES.map((side) => {
           const mark = out.marks[side]
@@ -300,6 +300,7 @@ function Head({
   out,
   now,
   guarantor,
+  appealable,
 }: {
   room: SavedRoom
   offer: OfferView
@@ -307,6 +308,7 @@ function Head({
   out: Outcome
   now: number
   guarantor: string
+  appealable: boolean // кто-нибудь может подать апелляцию (offerMayAppeal, #193); нет — срок без оговорки
 }) {
   const { marks } = out
   const silence = spanText(viewTimes(offer).silence)
@@ -448,7 +450,7 @@ function Head({
         {out.phase === 'final' ? (
           <strong className="final">Окончательно.</strong>
         ) : out.finalAt !== null ? (
-          `Окончательно ${formatDateTime(out.finalAt)}, если до неё нет апелляции.`
+          `Окончательно ${formatDateTime(out.finalAt)}${appealable ? ', если до неё нет апелляции' : ''}.`
         ) : (
           'Подана апелляция — окончательно, когда решит суд.'
         )}

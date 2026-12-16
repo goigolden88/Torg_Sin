@@ -109,6 +109,14 @@ describe('eventSteps: пул по ответу на часах сервера', 
     expect(eventSteps(e, NOW + DAY)).toMatchObject({ done: true })
   })
 
+  it('подать апелляцию некому (#193) — шага «Апелляция» нет, спор на «Исходе»; срок прошёл — окончательно', () => {
+    const e = event({ outcome: outcome({ status: 'approved', approved, finalAt: NOW + DAY }) })
+    expect(eventSteps(e, NOW, false)).toEqual({ steps: ['Приём', 'Исход', 'Окончательно'], current: 1, done: false })
+    expect(eventSteps(e, NOW + DAY, false)).toMatchObject({ steps: ['Приём', 'Исход', 'Апелляция', 'Окончательно'], done: true })
+    // До утверждения ответ не спрашивается — полоса как всегда
+    expect(eventSteps(event(), NOW, false)?.steps).toEqual(['Приём', 'Исход', 'Апелляция', 'Окончательно'])
+  })
+
   it('апелляция подана — «Суд» после пройденной «Апелляции»; суд решил — окончательно', () => {
     const appeal = { id: 'a', at: NOW - HOUR, by: 'V', reason: 'Срезали', joined: [] }
     const e = event({ outcome: outcome({ status: 'approved', approved, appeal, court: court() }) })
@@ -145,6 +153,12 @@ describe('offerSteps: пари по статусу и фазе исхода', ()
     expect(current(offerSteps(none, 'accepted', 'approved', false))).toBe('Апелляция')
     expect(offerSteps(none, 'accepted', 'final', false)).toMatchObject({ current: 3, done: true })
     expect(offerSteps(none, 'accepted', 'cancelled', false)).toMatchObject({ done: true })
+  })
+
+  it('подать апелляцию некому (#193) — шага «Апелляция» нет, текущий «Исход»; окончательно — как всегда', () => {
+    expect(offerSteps(none, 'accepted', 'approved', false, false)).toEqual({ steps: ['Приём', 'Исход', 'Окончательно'], current: 1, done: false })
+    expect(offerSteps(none, 'accepted', 'final', false, false)).toMatchObject({ current: 3, done: true })
+    expect(offerSteps(none, 'accepted', 'marking', false, false)?.steps).toContain('Апелляция')
   })
 
   it('суд по апелляции — «Суд»; без гаранта или по молчанию — «Суд» без «Апелляции»; суд ещё не собран — «Исход»', () => {
