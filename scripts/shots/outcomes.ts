@@ -111,11 +111,14 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     // Боря ставил 300 ₽ на «Да» — проиграл; Вера 500 ₽ на «Нет» — забрала банк
     await borya.waitText('Утверждён „Нет“ — ведущим')
     await position(borya, 'Утверждён „Нет“: вы поставили 300 ₽, получите 0 ₽ — итог −300 ₽')
-    // Апелляции (#63): окончательно через 7 дней, если её не подадут; в «Рыбалке» судить некому —
-    // ставили Боря и Вера, ведущая решила возражение
-    await borya.waitText(', если до неё нет апелляции.')
+    // Апелляции (#63): в «Рыбалке» судить некому — ставили Боря и Вера, ведущая решила возражение. Подать
+    // её некому (#193, Р-53): шага «Апелляция» в полосе нет, спор на «Исходе», срок — без оговорки
     await borya.waitText('Апелляции нет: все участники заинтересованы.')
-    await borya.waitIn('.steps [aria-current="step"]', 'Апелляция') // срок апелляции идёт
+    await borya.waitIn('.steps [aria-current="step"]', 'Исход')
+    const steps = await borya.waitIn('.steps', 'Окончательно')
+    if (steps.includes('Апелляция')) throw new Error('«Рыбалка»: подать апелляцию некому, а в полосе шаг «Апелляция»:\n' + steps)
+    const deadline = await borya.waitIn('.outcome', 'Окончательно ')
+    if (deadline.includes('если до неё нет апелляции')) throw new Error('«Рыбалка»: подать апелляцию некому, а срок — с оговоркой:\n' + deadline)
     await shotWide(borya, '28-utverzhden-vyplaty')
     await vera.waitText('Утверждён „Нет“ — ведущим')
     await position(vera, 'Утверждён „Нет“: вы поставили 500 ₽, получите 800 ₽ — итог +300 ₽')

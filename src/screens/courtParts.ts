@@ -2,7 +2,7 @@
 // чтобы кнопки решали те же проверки, что у сервера (checkAppeal, checkJoin, checkCourtVote,
 // checkReplace), на часах сервера; и «вы в суде» — член суда, который ещё не голосовал. Считают
 // правила, здесь — только перенос полей ответа. Без разметки: её — CourtBlock
-import type { CourtCase, CourtRoom } from '../rules/appeal'
+import { appealBlock, type CourtCase, type CourtRoom } from '../rules/appeal'
 import type { EventState } from '../rules/event'
 import type { AppealView, CourtView, EventView, LotView, OfferView, TimesView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
@@ -77,6 +77,12 @@ export function courtCaseOf(target: string, out: WithCourt, hostId: string, time
 // все нынешние участники — кандидатов на now (checkAppeal) это не меняет
 export function courtRoomOf(room: SavedRoom): CourtRoom {
   return { hostId: room.hostId, members: room.members.map((m) => ({ id: m.id, addedAt: 0 })) }
+}
+
+// Может ли кто-нибудь подать апелляцию на событие на now (appealBlock правил, #193): по нынешним участникам
+// комнаты — впустили нового, не заинтересованного, — снова может. Для полосы шагов и строки срока
+export function eventMayAppeal(room: SavedRoom, e: EventView, now: number): boolean {
+  return appealBlock({ kind: 'event', event: eventState(e, room.hostId) }, courtCaseOf(e.id, e.outcome, room.hostId, e.times), courtRoomOf(room), now) === null
 }
 
 // Участник — член суда, который ещё не голосовал, а суд не решил: «вы в суде». now — часы сервера

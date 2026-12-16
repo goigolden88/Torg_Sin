@@ -2,7 +2,7 @@
 // итог сторон по исходу, строка статуса с отсчётом и фазой исхода по времени сервера, поле кэфа, окно
 // подтверждения. Считают правила (offer.ts), здесь — только показ
 import type { Result } from '../api'
-import type { CourtCase } from '../rules/appeal'
+import { appealBlock, type CourtCase } from '../rules/appeal'
 import { currency as currencyOf, type CurrencyCode } from '../rules/currency'
 import { formatCountdown, formatDateTime } from '../rules/date'
 import {
@@ -26,7 +26,7 @@ import {
 } from '../rules/offer'
 import type { OfferView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
-import { courtCaseOf } from './courtParts'
+import { courtCaseOf, courtRoomOf } from './courtParts'
 import { money, nameOf } from './eventParts'
 import { spanText, viewTimes } from './paceParts'
 
@@ -186,6 +186,12 @@ export function offerCourt(room: SavedRoom, o: OfferView): CourtCase | null {
 // Исход пари на часах сервера с учётом суда (offerOutcome с делом суда, как у сервера)
 export function offerOutcomeOf(room: SavedRoom, o: OfferView, now: number): OfferOutcome | null {
   return offerOutcome(offerState(o), now, offerCourt(room, o))
+}
+
+// Может ли кто-нибудь подать апелляцию на пари на now (appealBlock правил, #193) — для полосы шагов и строки
+// срока: подать некому — шага «Апелляция» нет, «Окончательно <дата>.» без оговорки
+export function offerMayAppeal(room: SavedRoom, o: OfferView, now: number): boolean {
+  return appealBlock({ kind: 'offer', offer: offerState(o) }, offerCourt(room, o), courtRoomOf(room), now) === null
 }
 
 // Номер участника стороны: автор или принявший

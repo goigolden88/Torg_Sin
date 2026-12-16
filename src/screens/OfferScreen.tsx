@@ -60,6 +60,7 @@ import {
   oddsLabel,
   oddsNumber,
   offerHref,
+  offerMayAppeal,
   offerOutcomeOf,
   offerSidesOf,
   offerState,
@@ -148,7 +149,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const result = auctionResultText(room, o, now)
   const mayRepeat = !!auction && status === 'failed' && me === o.authorId && !dropped
   // Полоса шагов (#173: апелляция и суд — своими шагами) и «Принять N» — сумма, которую ставит принявший
-  const steps = offerSteps(o, status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction)
+  const steps = offerSteps(o, status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction, offerMayAppeal(room, o, now))
   const acceptLabel = !o.promise && stakes ? `Принять ${sum(stakes.taker)}` : 'Принять'
 
   function askTake() {

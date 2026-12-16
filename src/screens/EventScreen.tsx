@@ -40,6 +40,7 @@ import { BetFilterBar } from './BetFilterBar'
 import { addToAmount, basisLine, betFilterChips, betRows, betsEmptyText, outcomeTone, QUICK_SUMS, toneClass, type BetFilter, type BetSort } from './betParts'
 import { ChanceChart } from './ChanceChart'
 import { ChatButton } from './ChatButton'
+import { eventMayAppeal } from './courtParts'
 import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
 import { EventOutcome } from './EventOutcome'
 import { eventPastAt, historyHref } from './historyParts'
@@ -116,7 +117,7 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           <StatusLine event={event} now={now} />
         </p>
         <h2 className="event-title">{event.condition}</h2>
-        <StepsBar steps={eventSteps(event, now)} help="pool" />
+        <StepsBar steps={eventSteps(event, now, eventMayAppeal(room, event, now))} help="pool" />
         <Chances event={event} />
         <ChanceChart room={room} event={event} now={now} />
         <p className="event-basis">{basisLine(event, room.currency)}</p>

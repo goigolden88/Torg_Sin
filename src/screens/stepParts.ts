@@ -1,9 +1,10 @@
 // Полоса шагов спора (#173, Р-50; макет — экран «Суд»): «Приём» (у лота и торга — «Торг») · «Исход» ·
 // «Апелляция» · «Суд» · «Окончательно» и текущий шаг — по виду и состоянию спора из ответа, на часах
 // сервера. Какие шаги есть: апелляция — у пула и пари (у лота её нет, Р-38; у суда без апелляции —
-// «ждёт суда», молчание без гаранта — тоже нет: решение суда окончательное); суд — только когда он собран;
-// у выбора (Р-39) нет ни апелляции, ни суда. Текущий: приём идёт — «Приём»; исход идёт — «Исход»;
-// исход утверждён и срок апелляции идёт — «Апелляция»; суд собран и не решил — «Суд»; окончательно
+// «ждёт суда», молчание без гаранта — тоже нет: решение суда окончательное; подать её некому — нет, #193);
+// суд — только когда он собран; у выбора (Р-39) нет ни апелляции, ни суда. Текущий: приём идёт — «Приём»;
+// исход идёт — «Исход»; исход утверждён и срок апелляции идёт — «Апелляция» (подать некому — «Исход»);
+// суд собран и не решил — «Суд»; окончательно
 // (и отменено судом) — пройдены все. Не состоялось (событие отменено, пари истекло или отозвано, лот
 // снят или не продан, выбор не состоялся) — полосы нет. Считают правила (eventStatus, offerOutcome, статус
 // лота и выбора с сервера) — здесь только раскладка по шагам. Без разметки: её — StepsBar
@@ -13,8 +14,9 @@ import type { ChoiceView, CourtView, EventView, LotView, OfferPhase, OfferStatus
 export type DisputeKind = 'event' | 'offer' | 'lot' | 'choice'
 export type Stage = 'intake' | 'outcome' | 'appeal' | 'court' | 'final'
 
-// Вид спора, шаг (null — не состоялось), торг ли (у пари), подана ли апелляция и собран ли суд
-export type StepsOf = { kind: DisputeKind; stage: Stage | null; auction?: boolean; appeal?: boolean; court?: boolean }
+// Вид спора, шаг (null — не состоялось), торг ли (у пари), подана ли апелляция, собран ли суд и может ли
+// её кто-нибудь подать (appealBlock правил, #193; не задано — может)
+export type StepsOf = { kind: DisputeKind; stage: Stage | null; auction?: boolean; appeal?: boolean; court?: boolean; appealable?: boolean }
 
 // Шаги по порядку, номер текущего и «пройдено всё» (окончательно)
 export type Steps = { steps: string[]; current: number; done: boolean }
@@ -22,8 +24,9 @@ export type Steps = { steps: string[]; current: number; done: boolean }
 export function disputeSteps(x: StepsOf): Steps | null {
   if (x.stage === null) return null
   const court = x.kind !== 'choice' && !!x.court
-  // Суд без апелляции решает окончательно — шага апелляции у такого спора нет
-  const appeal = (x.kind === 'event' || x.kind === 'offer') && !(court && !x.appeal)
+  // Суд без апелляции решает окончательно — шага апелляции у такого спора нет; подать её некому (#193) —
+  // тоже нет: спор на «Исходе» до окончательного
+  const appeal = (x.kind === 'event' || x.kind === 'offer') && !(court && !x.appeal) && (x.appealable !== false || !!x.appeal)
   const items: [Stage, string][] = [
     ['intake', x.kind === 'lot' || x.auction ? 'Торг' : 'Приём'],
     ['outcome', 'Исход'],
@@ -56,8 +59,11 @@ export function eventStage(e: EventView, now: number): Stage | null {
   return 'outcome'
 }
 
-export function eventSteps(e: EventView, now: number): Steps | null {
-  return disputeSteps({ kind: 'event', stage: eventStage(e, now), appeal: !!e.outcome?.appeal, court: !!e.outcome?.court })
+// appealable — может ли кто-нибудь подать апелляцию на now (eventMayAppeal: appealBlock правил, #193);
+// спрашивается только на шаге «Апелляция»: до утверждения и после окончательного полоса — как всегда
+export function eventSteps(e: EventView, now: number, appealable = true): Steps | null {
+  const stage = eventStage(e, now)
+  return disputeSteps({ kind: 'event', stage, appeal: !!e.outcome?.appeal, court: !!e.outcome?.court, appealable: stage !== 'appeal' || appealable })
 }
 
 // Пари: статус (offerStatus) и фаза исхода (offerOutcome с делом суда) на часах сервера; суд — из ответа
@@ -75,9 +81,11 @@ export function offerSteps(
   status: OfferStatus,
   phase: OfferPhase | null,
   auction: boolean,
+  appealable = true, // offerMayAppeal (appealBlock правил, #193) — как у пула, только на шаге «Апелляция»
 ): Steps | null {
   const court = o.outcome?.court
-  return disputeSteps({ kind: 'offer', stage: offerStage(status, phase, court), auction, appeal: !!o.outcome?.appeal, court: !!court })
+  const stage = offerStage(status, phase, court)
+  return disputeSteps({ kind: 'offer', stage, auction, appeal: !!o.outcome?.appeal, court: !!court, appealable: stage !== 'appeal' || appealable })
 }
 
 // Лот (Р-38): торг идёт — «Торг»; ждёт передачи, передан, «Не получил» без суда — «Исход»; суд —
