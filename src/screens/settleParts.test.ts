@@ -5,6 +5,7 @@ import {
   balanceNote,
   basisText,
   byTotal,
+  journalButtons,
   memberNumbers,
   modeChange,
   modeLabel,
@@ -217,6 +218,32 @@ describe('кнопки перевода — по правилам', () => {
     expect(transferButtons(transfer({ status: 'received', by: 'receiver' }), 'B', room)).toEqual([{ act: 'cancel', label: 'Отменить отметку' }])
     expect(transferButtons(transfer({ status: 'rejected' }), 'B', room)).toEqual([])
     expect(transferButtons(transfer({ status: 'cancelled' }), 'A', room)).toEqual([])
+  })
+})
+
+describe('кнопки в «Переводах» — журнал (#195)', () => {
+  it('ждёт подтверждения и стоит в карточке «Кто кому» — без кнопок и получателю, и отправителю', () => {
+    const t = transfer()
+    const s: SettlementView = { ...settlement, transfers: [t] }
+    expect(partyCards(s, 'B').some((c) => c.pending.includes(t))).toBe(true)
+    expect(partyCards(s, 'A').some((c) => c.pending.includes(t))).toBe(true)
+    expect(journalButtons(t, 'B', room)).toEqual([])
+    expect(journalButtons(t, 'A', room)).toEqual([])
+    expect(journalButtons(t, 'V', room)).toEqual([])
+  })
+
+  it('принят — по правам, как transferButtons: получателю «Отменить отметку», отправителю ничего', () => {
+    for (const by of ['sender', 'receiver'] as const) {
+      const t = transfer({ status: 'received', by })
+      expect(journalButtons(t, 'B', room)).toEqual([{ act: 'cancel', label: 'Отменить отметку' }])
+      expect(journalButtons(t, 'B', room)).toEqual(transferButtons(t, 'B', room))
+      expect(journalButtons(t, 'A', room)).toEqual([])
+    }
+  })
+
+  it('отклонён и отменён — без кнопок', () => {
+    expect(journalButtons(transfer({ status: 'rejected' }), 'B', room)).toEqual([])
+    expect(journalButtons(transfer({ status: 'cancelled' }), 'A', room)).toEqual([])
   })
 })
 

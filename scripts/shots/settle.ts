@@ -6,10 +6,12 @@ import { api, chatCall, confirmTwice, Device, fits, PASSWORD, SITE, sleep, type 
 // гарант Боря решил за Аню (+200 ₽, ждёт окончательности); событие с её ставкой 500 ₽ — «в игре».
 // Вера перевела Ане 400 ₽ — «ждёт подтверждения». Комната «по ставкам»: сначала пусто («ждут
 // окончательности — 1»), вкладка «Расчёт» со знаком (#169), «Расчёт» «портфелем» (#174): итог крупно, «кто кому»
-// карточками («Вы → Боря» с «Перевёл», «Вера → вам» с «Получил» / «Не получал»), участники по итогу; замер
+// карточками («Вы → Боря» с «Перевёл», «Вера → вам» с «Получил» / «Не получал»; в «Переводах» те же переводы —
+// строкой без кнопок, #195), участники по итогу строками «место · имя · итог» и раскрытое «Подробно»; замер
 // надписей и кнопок, на телефоне — и на 320 px; окно «Перевёл» (частями — 100 ₽) и карточка после него; комната
 // «меньше переводов» (выбрана при создании): окно смены режима до переводов, «Расчёт» после перевода;
-// форма создания с выбором режима; комната на очки — «Таблица очков» без кнопок; карточки комнат
+// форма создания с выбором режима; комната на очки — «Таблица очков» без кнопок (теми же строками, «Подробно» —
+// без баланса); карточки комнат
 export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Расчёт, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
@@ -99,13 +101,41 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: кнопок ниже 44 px — ${low}`)
     }
-    // Все участники: на телефоне — карточками, от 600 px — таблицей
+    // «Подробно» под участниками (#195): раскрыть — прежняя таблица на телефоне карточками, от 600 px — таблицей
     const table = async (where: string) => {
+      await host.press('Подробно:')
+      await host.waitCount('.settle-table', 1)
       const display = await host.eval<string>(`getComputedStyle(document.querySelector('.settle-table tr')).display`)
       if ((size.width >= 600) !== (display === 'table-row')) throw new Error(`${where} на ${size.width} px: строка таблицы — ${display}`)
     }
+    // Участники по итогу (#195): строки «место · имя · итог с основанием» — места подряд, итоги по убыванию,
+    // одно число на строку; таблицы в четыре числа без «Подробно» не видно
+    const leaders = async (where: string): Promise<string[]> => {
+      const rows = await host.eval<{ rank: string; name: string; sums: number; total: number }[]>(
+        `[...document.querySelectorAll('.settle-all .lead-row')].map((r) => ({
+          rank: r.querySelector('.lead-rank').innerText.trim(),
+          name: r.querySelector('.lead-name').innerText.replace(/\\s+/g, ' ').trim(),
+          sums: r.querySelectorAll('strong').length,
+          total: Number(r.querySelector('.lead-total strong').innerText.replace(/[^0-9−-]/g, '').replace('−', '-')),
+        }))`,
+      )
+      if (rows.length === 0) throw new Error(`${where}: строк участников нет`)
+      rows.forEach((r, i) => {
+        if (r.rank !== String(i + 1) || r.sums !== 1) throw new Error(`${where}: строка участника — ${JSON.stringify(r)}`)
+        if (i > 0 && r.total > rows[i - 1].total) throw new Error(`${where}: участники не по итогу — ${JSON.stringify(rows)}`)
+      })
+      const shown = await host.eval<boolean>(`[...document.querySelectorAll('.settle-table')].some((t) => t.offsetParent !== null)`)
+      if (shown) throw new Error(`${where}: таблица участников видна без «Подробно»`)
+      return rows.map((r) => r.name)
+    }
+    // В «Переводах» у ждущего ответа перевода (он в карточке «Кто кому») кнопок нет (#195)
+    const journal = async (where: string) => {
+      const buttons = await host.eval<string[]>(`[...document.querySelectorAll('.transfer.pending button')].map((b) => b.innerText.trim())`)
+      if (buttons.length > 0) throw new Error(`${where}: в «Переводах» у ждущего перевода кнопки — ${buttons.join(', ')}`)
+    }
     // Замер «портфеля» и карточек «кто кому» (#174): надписи не вылезают, не за краем окна, кнопки ряда — одной высоты
-    const SETTLE_PARTS = '.settle-top, .settle-top li, .settle-total, .settle-who h3, .settle-mode-line, .party, .party-head, .party button, .settle-mode-link, .transfer, .transfer button, .payouts tbody tr'
+    const SETTLE_PARTS =
+      '.settle-top, .settle-top li, .settle-total, .settle-who h3, .settle-mode-line, .party, .party-head, .party button, .settle-mode-link, .transfer, .transfer button, .lead-row, .lead-name, .lead-total, .settle-all .more-toggle, .payouts tbody tr'
     const fit = async (where: string) => {
       const bad = await host.eval<string[]>(fits(SETTLE_PARTS, '.party-buttons, .transfer .row'))
       if (bad.length > 0) throw new Error(`${where} на ${size.width} px:\n${bad.join('\n')}`)
@@ -157,18 +187,24 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     if (parties.length !== 2 || !want.every((w, i) => parties[i].startsWith(w))) throw new Error('Расчёт: карточки «кто кому» — ' + JSON.stringify(parties))
     await host.waitIn('.party.waits', 'Не получал')
     if (!(await host.eval<boolean>(`[...document.querySelectorAll('.party.waits button')].some((b) => b.innerText === 'Получил')`))) throw new Error('Расчёт: в карточке Веры нет «Получил»')
+    // «Переводы» — журнал (#195): тот же перевод строкой, без «Получил» / «Не получал»
     for (const text of ['Вера → Аня (вы): 400 ₽', 'ждёт подтверждения']) await host.waitIn('[aria-label="Переводы"]', text)
-    await host.waitIn('.transfer.pending', 'Не получал')
-    // Участники — по итогу: Аня +600, Боря +300, Гена −200… (по убыванию)
-    const order = await host.eval<string[]>(`[...document.querySelectorAll('.settle-table tbody th')].map((th) => th.innerText)`)
-    const totals = await host.eval<number[]>(
-      `[...document.querySelectorAll('.settle-table tbody td[data-label="Итог"] > span:first-child')].map((s) => Number(s.innerText.replace(/[^0-9−-]/g, '').replace('−', '-')))`,
-    )
-    if (totals.some((t, i) => i > 0 && t > totals[i - 1])) throw new Error('Участники не по итогу: ' + JSON.stringify(order) + ' ' + JSON.stringify(totals))
+    await journal('Расчёт по ставкам')
+    // Участники — по итогу строками «место · имя · итог» (#195): Аня (вы) +600 первой, дальше по убыванию
+    const names = await leaders('Расчёт по ставкам')
+    if (names[0] !== 'Аня вы') throw new Error('Участники по итогу: первой — ' + names[0])
+    await host.waitIn('.settle-all', 'Подробно: ждёт, в игре, баланс')
     await check('Расчёт по ставкам')
-    await table('Расчёт по ставкам')
     await host.shot('112-raschyot-po-stavkam')
     await narrow('Расчёт по ставкам')
+    // «Подробно» раскрыто — прежняя таблица: итог, ждёт окончательности, в игре, баланс
+    await table('Расчёт по ставкам')
+    await host.waitIn('.settle-all', 'Баланс — итог с переводами')
+    const columns = await host.eval<string[]>(`[...document.querySelector('.settle-table tbody tr').querySelectorAll('td')].map((td) => td.dataset.label)`)
+    if (columns.join(', ') !== 'Итог, Ждёт окончательности, В игре, Баланс') throw new Error('«Подробно»: столбцы — ' + columns.join(', '))
+    await check('Расчёт: «Подробно»')
+    await host.shot('112b-raschyot-podrobno')
+    await narrow('Расчёт: «Подробно»')
     // «Позвать в чат» (#150): «кто кому» из подсказки с суммами и ссылка на «Расчёт»
     await chatCall(
       host,
@@ -191,7 +227,9 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.waitIn('.party', 'Вы отметили «Перевёл» 100 ₽ — ждёт «Получил»')
     await host.waitIn('.party', 'Отозвать')
     await host.waitCount('.transfer', 2)
-    await host.waitIn('.transfer.pending', 'Отозвать')
+    // В «Переводах» свой «Перевёл» — строкой без «Отозвать»: он в карточке (#195)
+    await host.waitIn('[aria-label="Переводы"]', 'Аня (вы) → Боря: 100 ₽')
+    await journal('Расчёт: перевёл частями')
     await check('Расчёт: перевёл частями')
     await host.shot('113a-raschyot-perevyol-chastyami')
 
@@ -246,19 +284,27 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.press('Очки')
     await host.waitIn(MAIN, 'Таблица очков')
     await host.waitIn(MAIN, 'Участники по итогу')
-    const first = await host.eval<string>(`document.querySelector('.settle-table tbody th').innerText`)
-    if (!first.startsWith('Аня')) throw new Error('Таблица очков: первым — ' + first)
-    // Кнопок переводов нет; «Позвать в чат» — есть (итоги очков в сообщении)
+    // Те же строки в очках (#195): первой — Аня
+    const first = await leaders('Таблица очков')
+    if (first[0] !== 'Аня вы') throw new Error('Таблица очков: первым — ' + first[0])
+    await host.waitIn('.settle-all .lead-row', '+30 очков')
+    // Кнопок переводов нет; «Позвать в чат» и «Подробно» — есть (итоги очков в сообщении)
     await chatCall(host, `Таблица очков комнаты „Шахматы по пятницам“: Аня +30 очков, Вера 0 очков, Боря −30 очков. Посмотрите: ${settleHref(pts.room.roomId)}`)
     const extra = await host.eval<string[]>(
-      `[...document.querySelectorAll('.settle button')].map((b) => b.innerText.trim()).filter((b) => b !== 'Позвать в чат').concat(document.querySelector('[aria-label="Переводы"]') ? ['Переводы'] : [])`,
+      `[...document.querySelectorAll('.settle button')].map((b) => b.innerText.trim()).filter((b) => b !== 'Позвать в чат' && !b.startsWith('Подробно: ждёт, в игре')).concat(document.querySelector('[aria-label="Переводы"]') ? ['Переводы'] : [])`,
     )
     if (extra.length > 0) throw new Error('Таблица очков: лишнее — ' + extra.join(', '))
     await host.waitIn('.settle-top', 'итог по 1 пари')
     await check('Таблица очков')
-    await table('Таблица очков')
     await host.shot('118-tablica-ochkov')
     await narrow('Таблица очков')
+    // «Подробно» в очках — без «Баланса», как было
+    await table('Таблица очков')
+    const ptsColumns = await host.eval<string[]>(`[...document.querySelector('.settle-table tbody tr').querySelectorAll('td')].map((td) => td.dataset.label)`)
+    if (ptsColumns.join(', ') !== 'Итог, Ждёт окончательности, В игре') throw new Error('Таблица очков, «Подробно»: столбцы — ' + ptsColumns.join(', '))
+    await check('Таблица очков: «Подробно»')
+    await host.shot('118a-tablica-ochkov-podrobno')
+    await narrow('Таблица очков: «Подробно»')
   } finally {
     await server.close()
   }
