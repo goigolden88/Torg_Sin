@@ -9,7 +9,8 @@
 // места» и «голосов N из M», места карточками (вы — сроком, остальные — «проголосовал(а)» / «ещё нет»,
 // голос — строкой под карточкой: голоса видны всем, Р-11; замена — пометкой), жребий свёрнут — зерно и
 // «проверить»; ваш голос — «Как было на самом деле?» кнопками по исходу («Было „Да“» / «Было „Нет“»,
-// pick), «отменить — вернуть ставки» — вторичной кнопкой ниже: правила суда её разрешают
+// pick) в порядке исходов спора, «оставить» — на месте своего исхода (courtVoteOrder, #194);
+// «отменить — вернуть ставки» — вторичной кнопкой ниже: правила суда её разрешают
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { fileAppeal, joinAppeal, judgeCourt, replaceJuror, type CourtKind, type Result } from '../api'
 import {
@@ -34,7 +35,7 @@ import type { CourtSeat, CourtVerdict } from '../rules/protocol'
 import { formKey } from '../rules/request'
 import type { SavedRoom } from '../store/db'
 import { ChatButton } from './ChatButton'
-import { courtRoomOf } from './courtParts'
+import { courtRoomOf, courtVoteOrder } from './courtParts'
 import { Fold } from './Fold'
 import { nameOf } from './eventParts'
 import { mayCallChat } from './memberParts'
@@ -104,8 +105,8 @@ export function CourtBlock({
   const mayJoin = checkJoin(dispute, c, me, now) === null
   const state = c ? courtState(c, now) : null
   const decision = c ? courtVerdict(c, now) : null
-  const all: CourtVerdict[] = [{ verdict: 'keep' }, ...changes, { verdict: 'cancel' }]
-  const verdicts = c ? all.filter((v) => checkCourtVote(dispute, c, me, v, now) === null) : []
+  // Голоса — в порядке исходов спора, «оставить» на месте утверждённого (#194)
+  const verdicts = c ? courtVoteOrder(changes, (v) => checkCourtVote(dispute, c, me, v, now)) : []
   const mySeat = state?.seats.find((s) => s.member === me && !s.vote) ?? null
   const mayReplace = (s: CourtSeat) => !!c && s.member !== null && checkReplace(c, me, s.member, '-', now) === null
   const nextReserve = state ? (state.order[state.seats.length + state.seats.filter((s) => s.replaced).length] ?? null) : null
