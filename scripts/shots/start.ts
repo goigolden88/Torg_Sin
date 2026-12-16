@@ -257,6 +257,9 @@ async function events(host: Device, friend: Device, size: Size, server: RoomsSer
     }
     await host.goto(SITE + `#/room/${roomId}/event/${event.id}`)
     await host.waitCount('.chance', titles.length + 1) // вероятность крупно по каждому исходу (#170)
+    // Копия устройства могла застать событие на полпути ставок (опрос — раз в 5 с): ждать все ставки,
+    // а не только вероятности — график со всеми точками рисуется по ним
+    await host.waitCount('.feed-row', bets.length)
     await pickPoint(host, 0.75, size.width >= 1024)
     await host.waitText('После этой ставки')
     await host.shot(file)

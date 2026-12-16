@@ -279,18 +279,24 @@ export class Device {
     }
   }
 
-  // Ввести в поле с подписью label — как человек: React узнаёт о вводе по событию input
-  async fill(label: string, value: string): Promise<void> {
-    const done = await this.eval<boolean>(`(() => {
-      const label = [...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)})
-      const input = label?.querySelector('input, textarea')
-      if (!input) return false
-      const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, ${JSON.stringify(value)})
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      return true
-    })()`)
-    if (!done) throw new Error(`${this.name}: нет поля «${label}»`)
+  // Ввести в поле с подписью label — как человек: React узнаёт о вводе по событию input.
+  // Поля ещё нет (экран не дорисован после перехода) — искать снова до TIMEOUT, как press
+  async fill(label: string, value: string, timeout = TIMEOUT): Promise<void> {
+    const started = Date.now()
+    for (;;) {
+      const done = await this.eval<boolean>(`(() => {
+        const label = [...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)})
+        const input = label?.querySelector('input, textarea')
+        if (!input) return false
+        const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, ${JSON.stringify(value)})
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        return true
+      })()`).catch(() => false)
+      if (done) return
+      if (Date.now() - started > timeout) throw new Error(`${this.name}: нет поля «${label}»`)
+      await sleep(200)
+    }
   }
 
   async value(selector: string): Promise<string> {
@@ -450,18 +456,27 @@ export async function confirmBet(device: Device): Promise<void> {
 }
 
 // Выбрать точку графика вероятности: место по ширине рисунка (0 — начало оси, 1 — конец);
-// hover — наведением мыши (компьютер), иначе нажатием (телефон)
+// hover — наведением мыши (компьютер), иначе нажатием (телефон). Графика ещё нет (копия устройства
+// со ставкой меньше, следующий опрос его дорисует) — искать снова до TIMEOUT, как press
 export async function pickPoint(device: Device, fraction: number, hover: boolean): Promise<void> {
-  const done = await device.eval<boolean>(`(() => {
-    const plot = document.querySelector('.chart-plot')
-    if (!plot) return false
-    const box = plot.getBoundingClientRect()
-    const init = { bubbles: true, clientX: box.left + box.width * ${fraction}, clientY: box.top + box.height / 2 }
-    if (${hover}) plot.dispatchEvent(new PointerEvent('pointermove', { ...init, pointerType: 'mouse' }))
-    else plot.dispatchEvent(new MouseEvent('click', init))
-    return true
-  })()`)
-  if (!done) throw new Error('Нет графика вероятности')
+  const started = Date.now()
+  for (;;) {
+    const done = await device.eval<boolean>(`(() => {
+      const plot = document.querySelector('.chart-plot')
+      if (!plot) return false
+      const box = plot.getBoundingClientRect()
+      const init = { bubbles: true, clientX: box.left + box.width * ${fraction}, clientY: box.top + box.height / 2 }
+      if (${hover}) plot.dispatchEvent(new PointerEvent('pointermove', { ...init, pointerType: 'mouse' }))
+      else plot.dispatchEvent(new MouseEvent('click', init))
+      return true
+    })()`).catch(() => false)
+    if (done) return
+    if (Date.now() - started > TIMEOUT) {
+      const screen = await device.eval<string>('document.body ? document.body.innerText : ""').catch(() => '')
+      throw new Error(`Нет графика вероятности (${device.name}). На экране:\n${screen}`)
+    }
+    await sleep(200)
+  }
 }
 
 // Подтвердить действие с исходом в окне; двойное нажатие — одно действие (Р-13)
