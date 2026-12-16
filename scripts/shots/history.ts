@@ -1,4 +1,4 @@
-import { api, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, Device, FEED, fits, HISTORY_COUNT, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «История» (#72). Свой запасной сервер с подставными часами: «исход к» — сдвигом часов. Комната «Поход
 // на Ладогу»: Аня — ведущая, Боря, Вера, Гена (выдуманные). Сначала пусто: числа у вкладки «История»
@@ -42,6 +42,11 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
         `[...document.querySelectorAll('.history a, .history label, .room-tab')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: нажимаемого ниже 44 px — ${low}`)
+    }
+    // Замер (#174): строки «Итогов» и прошедшего не вылезают и не за краем окна
+    const fit = async (where: string) => {
+      const bad = await host.eval<string[]>(fits('.lead-row, .lead-name, .lead-total, .history-row, .history-row > span, .history-filter label', '.history-filter'))
+      if (bad.length > 0) throw new Error(`${where} на ${size.width} px:\n${bad.join('\n')}`)
     }
     const absent = async (selector: string, text: string, where: string) => {
       const seen = await host.eval<boolean>(`(document.querySelector(${JSON.stringify(selector)})?.innerText ?? '').includes(${JSON.stringify(text)})`)
@@ -135,15 +140,28 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
       await host.waitIn(MAIN, text)
     await absent(MAIN, 'Комары не дадут уснуть', 'История')
     await absent(MAIN, 'Уха будет готова к восьми', 'История')
-    const first = await host.eval<string>(`document.querySelector('.history-totals .member span').innerText`)
-    if (!first.startsWith('Аня')) throw new Error('Итоги: первым — ' + first)
+    // «Итоги» (#174): место, имя, итог с основанием; первая — Аня (+600 ₽), свой — пометкой «вы»
+    const first = await host.eval<string>(`document.querySelector('.history-totals .lead-row').innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim()`)
+    if (!first.startsWith('1 Аня вы +600 ₽ по 2 пари')) throw new Error('Итоги: первая строка — ' + first)
+    // Строка прошедшего — карточкой: «Пари · исход: …» и дата сверху, условие, «Ваш результат: …»
+    const row = await host.eval<string>(`[...document.querySelectorAll('.history-row')].map((r) => r.innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim()).find((t) => t.includes('Дойдём до маяка')) ?? ''`)
+    if (!/^Пари · исход: Не сбылось \d\d\.\d\d\.\d{4} Дойдём до маяка за день Ваш результат: −300 ₽$/.test(row)) throw new Error('История: строка пари — ' + row)
     await noScroll('История')
     await tall('История')
+    await fit('История')
     await host.shot('122-istoriya')
+    if (size.width < 600) {
+      await host.resize({ name: '320', width: 320, height: 700 })
+      await sleep(200)
+      await noScroll('История (320 px)')
+      await fit('История (320 px)')
+      await host.resize(size)
+      await sleep(200)
+    }
 
     // «С моим участием» — только свои
     await host.press('С моим участием')
-    await host.waitCount('.history-list .event-item', 2)
+    await host.waitCount('.history-list .history-row', 2)
     await absent(MAIN, 'Боря первым увидит нерпу', 'История: с моим участием')
     await absent(MAIN, 'Палатки поставим до темноты', 'История: с моим участием')
     await noScroll('История: с моим участием')

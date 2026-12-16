@@ -2,7 +2,7 @@ import { api, CONTENT_MAX, Device, EVENT_WIDTHS, PASSWORD, pickSide, PLACEMENT, 
 
 // Событие и «Новое событие» на компьютере (#30, #38): на 1024–2560 px, меню развёрнуто и свёрнуто,
 // карточка — во всю ширину области справа от меню (не шире --content-max), область — по центру;
-// списка комнат нет, «Назад» есть; график и выплаты — внутри карточки, таблицей. Событие (#169) —
+// списка комнат нет, у события «Назад» есть, у формы — «Закрыть» (#172); график и выплаты — внутри карточки, таблицей. Событие (#169) —
 // «лента + открытое»: вся раскладка во всю область, слева лента комнаты, событие — одной колонкой.
 // «Новое событие» от 1280 px — две колонки: правая (исходы и сроки) — справа от левой, её верх — не
 // ниже середины левой. Уже — одна под другой.
@@ -61,7 +61,9 @@ export async function eventWidth(cdp: Cdp, startServer: ServerModule['startServe
       if (p.room > CONTENT_MAX + 1) problems.push(`${where}: область ${p.room} шире ${CONTENT_MAX}`)
       if (Math.abs(p.gapLeft - p.gapRight) > 2) problems.push(`${where}: не по центру — слева ${p.gapLeft}, справа ${p.gapRight}`)
       if (p.list) problems.push(`${where}: виден список комнат`)
-      if (!p.back) problems.push(`${where}: нет «Назад»`)
+      // У события — «Назад», у формы «Новый спор» (#172) — «Закрыть»
+      if (event && !p.back) problems.push(`${where}: нет «Назад»`)
+      if (!event && !p.close) problems.push(`${where}: нет «Закрыть»`)
       if (p.scroll > 0) problems.push(`${where}: прокрутка вбок ${p.scroll} px`)
       if (!p.inside) problems.push(`${where}: условие, колонки, график или выплаты вылезают из карточки`)
       if (!p.table) problems.push(`${where}: выплаты не таблицей`)

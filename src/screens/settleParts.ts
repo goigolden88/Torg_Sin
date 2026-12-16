@@ -81,6 +81,25 @@ export function memberNumbers(m: Pick<SettlementView['members'][number], 'total'
   }
 }
 
+// Верх «Расчёта» — «портфель» (Р-50, #174): сумма и основание порознь — сумма крупно, основание подписью;
+// цвет — по знаку (в игре — свои ставки, без цвета)
+export type NumberPart = { sum: string; basis: string; tone: 'win' | 'loss' | '' }
+
+function tone(amount: number): NumberPart['tone'] {
+  return amount > 0 ? 'win' : amount < 0 ? 'loss' : ''
+}
+
+export function portfolio(
+  m: Pick<SettlementView['members'][number], 'total' | 'pending' | 'inPlay'>,
+  currency: string,
+): { total: NumberPart; pending: NumberPart; inPlay: NumberPart } {
+  return {
+    total: { sum: signedSum(m.total.amount, currency), basis: basisText(m.total), tone: tone(m.total.amount) },
+    pending: { sum: signedSum(m.pending.amount, currency), basis: basisText(m.pending), tone: tone(m.pending.amount) },
+    inPlay: { sum: sumText(m.inPlay.amount, currency), basis: basisText(m.inPlay), tone: '' },
+  }
+}
+
 // Строка в блоке комнаты: «Ваш итог: +1 200 ₽ по 5 событиям и пари»
 export function myTotalLine(settlement: SettlementView, me: string, currency: string): string {
   const m = settlement.members.find((x) => x.memberId === me)
@@ -104,14 +123,46 @@ export function pendingDisputes(events: readonly EventView[], offers: readonly O
   return e + o
 }
 
-// «Вы должны» и «Вам должны» — из подсказки «кто кому»
+// Долг из подсказки «кто кому» для окна «Перевёл» / «Получил»: с кем и сколько
 export type Debt = { other: string; amount: number }
 
-export function myDebts(settlement: SettlementView, me: string): { owe: Debt[]; owed: Debt[] } {
-  return {
-    owe: settlement.suggestions.filter((s) => s.from === me).map((s) => ({ other: s.to, amount: s.amount })),
-    owed: settlement.suggestions.filter((s) => s.to === me).map((s) => ({ other: s.from, amount: s.amount })),
+// «Кто кому» карточками (Р-50, #174): по человеку и направлению — «Вы → Боря» (out), «Вера → вам» (in).
+// debt — остаток по подсказке «кто кому» (0 — его нет), pending — переводы «ждёт подтверждения» между нами
+// в ту же сторону: перевёл всё — подсказка пуста, а карточка с «Получил» у получателя остаётся.
+// Сначала «вы →», потом «→ вам»; внутри — по порядку подсказки, затем переводов
+export type PartyCard = { dir: 'out' | 'in'; other: string; debt: number; pending: TransferView[] }
+
+export function partyCards(settlement: SettlementView, me: string): PartyCard[] {
+  const cards: PartyCard[] = []
+  const card = (dir: PartyCard['dir'], other: string): PartyCard => {
+    let c = cards.find((x) => x.dir === dir && x.other === other)
+    if (!c) cards.push((c = { dir, other, debt: 0, pending: [] }))
+    return c
   }
+  for (const s of settlement.suggestions) {
+    if (s.from === me) card('out', s.to).debt += s.amount
+    else if (s.to === me) card('in', s.from).debt += s.amount
+  }
+  for (const t of settlement.transfers) {
+    if (t.status !== 'pending') continue
+    if (t.from === me) card('out', t.to).pending.push(t)
+    else if (t.to === me) card('in', t.from).pending.push(t)
+  }
+  return [...cards.filter((c) => c.dir === 'out'), ...cards.filter((c) => c.dir === 'in')]
+}
+
+// Кнопка долга в карточке: должнику — «Перевёл» на остаток; получателю — «Получил» (отметка сам), но
+// пока ждёт ответа его «Перевёл» — сначала «Получил» / «Не получал» на него (кнопки перевода)
+export function partyAction(card: PartyCard): 'send' | 'receive' | null {
+  if (card.debt <= 0) return null
+  if (card.dir === 'out') return 'send'
+  return card.pending.length === 0 ? 'receive' : null
+}
+
+// Строка перевода в карточке: «Вера отметил(а) «Перевёл» 400 ₽» / «Вы отметили «Перевёл» 100 ₽ — ждёт «Получил»»
+export function pendingText(card: PartyCard, t: TransferView, name: string, currency: string): string {
+  const sum = sumText(t.amount, currency)
+  return card.dir === 'in' ? `${name} отметил(а) «Перевёл» ${sum}` : `Вы отметили «Перевёл» ${sum} — ждёт «Получил»`
 }
 
 // Карточка комнаты в «Моих комнатах»: «вы должны 300 ₽» / «вам должны 900 ₽»; баланс ноль, свода нет,

@@ -2095,14 +2095,14 @@ h3 {
 
 .room-balance.win,
 .settle-block .win,
-.settle-numbers .win,
+.settle-top .win,
 .transfer-status.received {
   color: var(--yes);
 }
 
 .room-balance.loss,
 .settle-block .loss,
-.settle-numbers .loss,
+.settle-top .loss,
 .transfer-status.rejected,
 .transfer-status.cancelled {
   color: var(--no);
@@ -2185,22 +2185,106 @@ h3 {
   margin-top: 0.5rem;
 }
 
-.history-total {
-  margin-left: auto;
-  font-weight: 600;
-  text-align: right;
-}
-
 .history-list {
   margin-top: 1rem;
 }
 
-.history-outcome,
-.history-result {
-  overflow-wrap: anywhere;
+/* «Итоги» (Р-50, #174; макет — «Участники» экрана «Расчёт»): место, имя, итог с основанием справа; свой — рамкой */
+.lead {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
-.settle-mine,
+.lead-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.lead-row.mine {
+  border-color: var(--accent);
+}
+
+.lead-rank {
+  font-variant-numeric: tabular-nums;
+}
+
+.lead-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+/* Итог с основанием: узко основание уходит второй строкой, справа */
+.lead-total {
+  max-width: 12rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lead-total .hint {
+  font-size: 0.85rem;
+}
+
+/* Прошедшее карточками (как окончательная в ленте): вид и исход с датой сверху, условие, ваш результат */
+.history-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 0.75rem;
+  min-height: var(--tap);
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.history-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.history-outcome,
+.history-date {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.history-date {
+  text-align: right;
+}
+
+.history-name {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+
+.history-result {
+  grid-column: 1 / -1;
+}
+
 .settle-debts,
 .settle-mode {
   display: flex;
@@ -2208,8 +2292,154 @@ h3 {
   gap: 0.5rem;
 }
 
-.settle-mine > *,
 .settle-mode > * {
+  margin: 0;
+}
+
+/* «Портфель» (Р-50, #174; макет — экран «Расчёт»): итог крупно и «итог по 2 пари», под ним строкой
+   «ждёт окончательности» и «в игре» с основанием; узко — переносятся по словам */
+.settle-top {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.settle-top > * {
+  margin: 0;
+}
+
+.settle-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+}
+
+.settle-big {
+  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.settle-top strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* «Кто кому»: заголовок, режим строкой со ссылкой «изменить ›», карточки по человеку */
+.settle-who {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.settle-who > h3,
+.settle-who > p {
+  margin: 0;
+}
+
+.settle-mode-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+}
+
+/* Ссылка видом, кнопка делом: окно смены режима; под палец — не ниже 44 px */
+.settle-mode-link {
+  min-height: var(--tap);
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.settle-mode-link:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.party-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.party {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+/* Ждёт вашего «Получил» / «Не получал» — рамкой цвета предупреждения, как «Ждут вас» в ленте */
+.party.waits {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn-soft);
+}
+
+.party p {
+  margin: 0;
+}
+
+.party-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.party-who {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.party-sum {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.party-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+/* Кнопки карточки — поровну в строку, не влезли — переносятся */
+.party-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.party-buttons .button {
+  padding: 0 0.5rem;
+}
+
+/* «Откуда цифры»: долги по лотам и выборам свёрнуты */
+.settle-source {
+  margin-top: 1rem;
+}
+
+.settle-source .settle-lots {
   margin: 0;
 }
 
@@ -2242,20 +2472,14 @@ h3 {
   margin: 0;
 }
 
-/* Три числа с основанием: на телефоне — подпись над значением, от 600 px — подпись колонкой слева */
+/* «Ждёт окончательности» и «в игре» под итогом: строкой, не влезли — второй строкой */
 .settle-numbers {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.settle-numbers li {
-  display: flex;
-  flex-direction: column;
-  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
 }
 
 .settle-numbers .hint {
@@ -2277,41 +2501,18 @@ h3 {
   gap: 0.5rem;
 }
 
-/* «Петя — 300 ₽ [Перевёл]»: имя и сумма слева, кнопка справа; узко — кнопка переносится */
-.settle-debt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-  overflow-wrap: anywhere;
-}
-
-.settle-debt > span {
-  flex: 1 1 10rem;
-  min-width: 0;
-}
-
-.settle-debt .button {
-  flex: none;
-}
-
 .settle-mode {
   align-items: flex-start;
 }
 
-/* Переводы комнаты — карточками: кто → кому, состояние, когда, кнопки */
+/* Переводы комнаты и обещания — карточками (основа — как «кто кому», #174): кто → кому, состояние, когда, кнопки */
 .transfer {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.75rem 0.9rem;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-s);
   background: var(--surface-2);
   overflow-wrap: anywhere;
 }
@@ -2528,14 +2729,6 @@ h3 {
 
   .settle-table td > span:first-child {
     white-space: nowrap;
-  }
-
-  /* Три числа — строкой: подпись колонкой слева */
-  .settle-numbers li {
-    display: grid;
-    grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr);
-    gap: 1rem;
-    align-items: baseline;
   }
 }
 

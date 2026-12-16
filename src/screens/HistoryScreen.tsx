@@ -18,7 +18,7 @@ import { historyItems, myResultText, onlyMine, type HistoryItem } from './histor
 import { lotHref } from './lotParts'
 import { lifeItems } from './memberParts'
 import { offerHref } from './offerParts'
-import { byTotal, memberNumbers } from './settleParts'
+import { byTotal, portfolio } from './settleParts'
 import { useRoom, useServerNow } from './useRoom'
 
 export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void }) {
@@ -61,7 +61,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
             {shown.length === 0 ? (
               <p className="empty">С вашим участием прошедших пока нет</p>
             ) : (
-              <ul className="event-list">
+              <ul className="history-rows">
                 {shown.map((x) => (
                   <Row key={x.kind + x.id} room={room} item={x} />
                 ))}
@@ -109,7 +109,8 @@ function Life({ room }: { room: SavedRoom }) {
 
 const KIND_LABEL: Record<HistoryItem['kind'], string> = { event: 'Событие', offer: 'Пари', lot: 'Лот', choice: 'Выбор' }
 
-// Строка прошедшего: условие, «Событие · Да» / «Пари · не состоялось — отозвано», мой результат, дата
+// Строка прошедшего карточкой (Р-50, #174 — как окончательная в ленте): сверху «Пари · исход: Не сбылось» и
+// дата, ниже условие, справа «ваш результат» числом его цветом («−300 ₽», «вы не участвовали»)
 function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
   const href =
     item.kind === 'event'
@@ -125,22 +126,23 @@ function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
   const tone = won === true ? 'win' : won === false ? 'loss' : 'hint'
   return (
     <li>
-      <a className="event-item" href={href}>
-        <span className="event-name">{item.condition}</span>
+      <a className="history-row" href={href}>
         <span className="history-outcome">
           {KIND_LABEL[item.kind]} · исход: {item.outcome}
         </span>
+        <span className="history-date hint">{formatDate(item.at)}</span>
+        <span className="history-name">{item.condition}</span>
         <span className="history-result">
           <span className="hint">Ваш результат: </span>
-          <span className={tone}>{result}</span>
+          <strong className={tone}>{result}</strong>
         </span>
-        <span className="hint">{formatDate(item.at)}</span>
       </a>
     </li>
   )
 }
 
-// «Итоги»: участники по убыванию итога (как «Таблица очков»), свой — пометкой; свода нет — блока нет
+// «Итоги»: участники по убыванию итога (как «Таблица очков») — место, имя (свой — пометкой «вы»), итог с
+// основанием; свода нет — блока нет
 function Totals({ room }: { room: SavedRoom }) {
   const settlement = savedSettlement(room)
   if (!settlement) return null
@@ -148,17 +150,24 @@ function Totals({ room }: { room: SavedRoom }) {
     <section className="history-totals" aria-label="Итоги">
       <h3>Итоги</h3>
       <p className="hint">По окончательным событиям и пари</p>
-      <ul className="members">
-        {byTotal(settlement.members).map((m) => (
-          <li key={m.memberId} className="member">
-            <span>{nameOf(room, m.memberId)}</span>
-            {m.memberId === room.memberId && <span className="badge muted">вы</span>}
-            <span className={'history-total ' + (m.total.amount > 0 ? 'win' : m.total.amount < 0 ? 'loss' : '')}>
-              {memberNumbers(m, room.currency).total}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <ol className="lead">
+        {byTotal(settlement.members).map((m, i) => {
+          const n = portfolio(m, room.currency).total
+          return (
+            <li key={m.memberId} className={'lead-row' + (m.memberId === room.memberId ? ' mine' : '')}>
+              <span className="lead-rank hint">{i + 1}</span>
+              <span className="lead-name">
+                {nameOf(room, m.memberId)}
+                {m.memberId === room.memberId && <span className="pill">вы</span>}
+              </span>
+              <span className="lead-total">
+                <strong className={n.tone}>{n.sum}</strong>
+                {n.basis && <span className="hint"> {n.basis}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
     </section>
   )
 }

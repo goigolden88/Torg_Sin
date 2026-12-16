@@ -208,8 +208,9 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await noScroll(veraPhone, 'Выбор: ничья и жребий')
     await veraPhone.shot('175-vybor-zhrebiy')
 
-    // «Расчёт»: долг по выбору с основанием
+    // «Расчёт»: долг по выбору с основанием — под свёрнутым «Откуда цифры» (#174)
     await veraPhone.goto(`${SITE}#/room/${room.roomId}/settle`)
+    await veraPhone.press('Откуда цифры')
     await veraPhone.waitIn('section[aria-label="Долги по выборам"]', 'Вера (вы) → Аня: 500 ₽ — выбор „Куда едем на майские?“')
     await veraPhone.waitText('по 1 выбору')
     await noScroll(veraPhone, '«Расчёт» с выбором')

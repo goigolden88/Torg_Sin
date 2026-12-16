@@ -1,11 +1,13 @@
-import { api, chatCall, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, fits, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Расчёт» (#71). Свой запасной сервер с подставными часами: «исход к» — сдвигом часов. Ведущая Аня,
 // Боря, Вера, Гена (выдуманные). Пари 1: Аня — Боря, прав Боря (Аня −300 ₽); пари 2: Вера — Аня, права Аня
 // (+900 ₽) — обе стороны отметили одинаково, окончательно сразу; пари 3: Аня — Гена, отметки разошлись,
 // гарант Боря решил за Аню (+200 ₽, ждёт окончательности); событие с её ставкой 500 ₽ — «в игре».
 // Вера перевела Ане 400 ₽ — «ждёт подтверждения». Комната «по ставкам»: сначала пусто («ждут
-// окончательности — 1»), вкладка «Расчёт» со знаком (#169), «Расчёт» с долгом, окно «Перевёл» (частями — 100 ₽); комната
+// окончательности — 1»), вкладка «Расчёт» со знаком (#169), «Расчёт» «портфелем» (#174): итог крупно, «кто кому»
+// карточками («Вы → Боря» с «Перевёл», «Вера → вам» с «Получил» / «Не получал»), участники по итогу; замер
+// надписей и кнопок, на телефоне — и на 320 px; окно «Перевёл» (частями — 100 ₽) и карточка после него; комната
 // «меньше переводов» (выбрана при создании): окно смены режима до переводов, «Расчёт» после перевода;
 // форма создания с выбором режима; комната на очки — «Таблица очков» без кнопок; карточки комнат
 export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
@@ -102,9 +104,25 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
       const display = await host.eval<string>(`getComputedStyle(document.querySelector('.settle-table tr')).display`)
       if ((size.width >= 600) !== (display === 'table-row')) throw new Error(`${where} на ${size.width} px: строка таблицы — ${display}`)
     }
+    // Замер «портфеля» и карточек «кто кому» (#174): надписи не вылезают, не за краем окна, кнопки ряда — одной высоты
+    const SETTLE_PARTS = '.settle-top, .settle-top li, .settle-total, .settle-who h3, .settle-mode-line, .party, .party-head, .party button, .settle-mode-link, .transfer, .transfer button, .payouts tbody tr'
+    const fit = async (where: string) => {
+      const bad = await host.eval<string[]>(fits(SETTLE_PARTS, '.party-buttons, .transfer .row'))
+      if (bad.length > 0) throw new Error(`${where} на ${size.width} px:\n${bad.join('\n')}`)
+    }
     const check = async (where: string) => {
       await noScroll(where)
       await tall(where)
+      await fit(where)
+    }
+    // Телефон — ещё и на 320 px: без прокрутки вбок, всё влезает
+    const narrow = async (where: string) => {
+      if (size.width >= 600) return
+      await host.resize({ name: '320', width: 320, height: 700 })
+      await sleep(200)
+      await check(where + ' (320 px)')
+      await host.resize(size)
+      await sleep(200)
     }
     const escape = () => host.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
 
@@ -126,24 +144,31 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.shot('111-komnata-blok-raschyot')
 
     await host.press('Расчёт')
-    await host.waitIn(MAIN, 'Вы должны:')
-    for (const text of [
-      'Итог',
-      '+600 ₽ по 2 пари',
-      '+200 ₽ по 1 пари',
-      '500 ₽ по 1 событию',
-      'Боря — 300 ₽',
-      'Вера — 500 ₽',
-      'Вера → Аня (вы): 400 ₽',
-      'ждёт подтверждения',
-      'Кто кому: По ставкам — каждый платит тому, кому проиграл',
-      'Режим меняется, когда все в расчёте',
-    ])
-      await host.waitIn(MAIN, text)
+    // «Портфель» (#174): итог крупно с основанием, под ним «ждёт окончательности» и «в игре»
+    await host.waitIn('.settle-top', 'итог по 2 пари')
+    for (const text of ['+600 ₽', 'ждёт окончательности +200 ₽ по 1 пари', 'в игре 500 ₽ по 1 событию']) await host.waitIn('.settle-top', text)
+    const big = await host.eval<string>(`document.querySelector('.settle-big').innerText.replace(/\\u00a0/g, ' ')`)
+    if (big !== '+600 ₽') throw new Error('Расчёт: итог крупно — ' + big)
+    // «Кто кому» карточками: «Вы → Боря 300 ₽» с «Перевёл»; «Вера → вам 500 ₽» — её «Перевёл» 400 ₽ ждёт
+    // ответа: «Получил» / «Не получал» в карточке, рамкой «ждёт вас»
+    for (const text of ['Кто кому', 'По ставкам — каждый платит тому, кому проиграл', 'Режим меняется, когда все в расчёте']) await host.waitIn('.settle-who', text)
+    const parties = await host.eval<string[]>(`[...document.querySelectorAll('.party')].map((c) => c.innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim())`)
+    const want = ['Вы → Боря 300 ₽ Перевёл', 'Вера → вам 500 ₽ Вера отметил(а) «Перевёл» 400 ₽ ·']
+    if (parties.length !== 2 || !want.every((w, i) => parties[i].startsWith(w))) throw new Error('Расчёт: карточки «кто кому» — ' + JSON.stringify(parties))
+    await host.waitIn('.party.waits', 'Не получал')
+    if (!(await host.eval<boolean>(`[...document.querySelectorAll('.party.waits button')].some((b) => b.innerText === 'Получил')`))) throw new Error('Расчёт: в карточке Веры нет «Получил»')
+    for (const text of ['Вера → Аня (вы): 400 ₽', 'ждёт подтверждения']) await host.waitIn('[aria-label="Переводы"]', text)
     await host.waitIn('.transfer.pending', 'Не получал')
+    // Участники — по итогу: Аня +600, Боря +300, Гена −200… (по убыванию)
+    const order = await host.eval<string[]>(`[...document.querySelectorAll('.settle-table tbody th')].map((th) => th.innerText)`)
+    const totals = await host.eval<number[]>(
+      `[...document.querySelectorAll('.settle-table tbody td[data-label="Итог"] > span:first-child')].map((s) => Number(s.innerText.replace(/[^0-9−-]/g, '').replace('−', '-')))`,
+    )
+    if (totals.some((t, i) => i > 0 && t > totals[i - 1])) throw new Error('Участники не по итогу: ' + JSON.stringify(order) + ' ' + JSON.stringify(totals))
     await check('Расчёт по ставкам')
     await table('Расчёт по ставкам')
     await host.shot('112-raschyot-po-stavkam')
+    await narrow('Расчёт по ставкам')
     // «Позвать в чат» (#150): «кто кому» из подсказки с суммами и ссылка на «Расчёт»
     await chatCall(
       host,
@@ -161,16 +186,21 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await tall('Окно «Перевёл»')
     await host.shot('113-okno-perevyol')
     await confirmTwice(host, 'Аня (вы) → Боря: 100')
-    await host.waitIn(MAIN, 'Боря — 200 ₽')
+    // Карточка Бори: остаток 200 ₽ с «Перевёл» и свой перевод строкой с «Отозвать»
+    await host.waitIn('.party', '200 ₽')
+    await host.waitIn('.party', 'Вы отметили «Перевёл» 100 ₽ — ждёт «Получил»')
+    await host.waitIn('.party', 'Отозвать')
     await host.waitCount('.transfer', 2)
     await host.waitIn('.transfer.pending', 'Отозвать')
+    await check('Расчёт: перевёл частями')
+    await host.shot('113a-raschyot-perevyol-chastyami')
 
     // Комната «меньше переводов»: до переводов ведущей — «Изменить», окно с двумя вариантами
     await claim(fewest.room.roomId, fewest.room.key)
     await finals(fewest)
     await host.goto(settleHref(fewest.room.roomId))
-    await host.waitIn(MAIN, 'Кто кому: Меньше переводов — долги сводятся через всех')
-    await host.press('Изменить')
+    await host.waitIn('.settle-who', 'Меньше переводов — долги сводятся через всех')
+    await host.press('изменить ›')
     await host.waitIn('.modal', 'Кто кому переводит?')
     await host.waitIn('.modal', 'По ставкам — каждый платит тому, кому проиграл')
     await tall('Окно смены режима')
@@ -178,9 +208,9 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await escape()
     await veraSends(fewest)
     await host.waitIn(MAIN, 'ждёт подтверждения')
-    for (const text of ['Вера — 200 ₽', 'Режим меняется, когда все в расчёте']) await host.waitIn(MAIN, text)
-    const owe = await host.eval<boolean>(`document.querySelector('[aria-label="Вы должны"]') !== null`)
-    if (owe) throw new Error('Меньше переводов: у Ани «Вы должны», а должна только Вера')
+    for (const text of ['Вера → вам', '200 ₽', 'Режим меняется, когда все в расчёте']) await host.waitIn('.settle-who', text)
+    const owe = await host.eval<string[]>(`[...document.querySelectorAll('.party-who')].map((w) => w.innerText).filter((w) => w.startsWith('Вы →'))`)
+    if (owe.length > 0) throw new Error('Меньше переводов: у Ани «Вы → …», а должна только Вера: ' + owe.join(', '))
     await check('Расчёт: меньше переводов')
     await host.shot('115-raschyot-menshe-perevodov')
 
@@ -215,7 +245,7 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.waitIn('.room-tabs a[href$="/settle"]', 'Очки')
     await host.press('Очки')
     await host.waitIn(MAIN, 'Таблица очков')
-    await host.waitIn(MAIN, 'Все участники')
+    await host.waitIn(MAIN, 'Участники по итогу')
     const first = await host.eval<string>(`document.querySelector('.settle-table tbody th').innerText`)
     if (!first.startsWith('Аня')) throw new Error('Таблица очков: первым — ' + first)
     // Кнопок переводов нет; «Позвать в чат» — есть (итоги очков в сообщении)
@@ -224,9 +254,11 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
       `[...document.querySelectorAll('.settle button')].map((b) => b.innerText.trim()).filter((b) => b !== 'Позвать в чат').concat(document.querySelector('[aria-label="Переводы"]') ? ['Переводы'] : [])`,
     )
     if (extra.length > 0) throw new Error('Таблица очков: лишнее — ' + extra.join(', '))
-    await noScroll('Таблица очков')
+    await host.waitIn('.settle-top', 'итог по 1 пари')
+    await check('Таблица очков')
     await table('Таблица очков')
     await host.shot('118-tablica-ochkov')
+    await narrow('Таблица очков')
   } finally {
     await server.close()
   }
