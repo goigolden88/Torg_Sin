@@ -59,6 +59,8 @@ import { money, nameOf } from './eventParts'
 import { historyHref } from './historyParts'
 import { mayCallChat, mayStartNew } from './memberParts'
 import { who } from './offerParts'
+import { choiceSteps } from './stepParts'
+import { StepsBar } from './StepsBar'
 import { serverTime, useRoom, useServerNow, type Clock } from './useRoom'
 
 const pending = new Map<string, PendingRequest>() // по выбору: окно закрыли и открыли — тот же номер
@@ -140,6 +142,7 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
           <ChoiceStatusLine choice={c} now={now} />
         </p>
         <h2 className="event-title">{c.question}</h2>
+        <StepsBar steps={choiceSteps(out)} />
         <Bars room={room} choice={c} out={out} />
         <p className="event-basis">{choiceBasisLine(room, c, out)}</p>
         {sync.state === 'fail' && <p className="error">{sync.text}</p>}

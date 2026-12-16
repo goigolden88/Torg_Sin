@@ -44,6 +44,8 @@ import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
 import { EventOutcome } from './EventOutcome'
 import { eventPastAt, historyHref } from './historyParts'
 import { DROPPED_NOTE, iAmDropped, mayCallChat } from './memberParts'
+import { eventSteps } from './stepParts'
+import { StepsBar } from './StepsBar'
 import { useRoom, useServerNow, type Sync } from './useRoom'
 
 type Ask = { outcome: string; units: number }
@@ -114,6 +116,7 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           <StatusLine event={event} now={now} />
         </p>
         <h2 className="event-title">{event.condition}</h2>
+        <StepsBar steps={eventSteps(event, now)} />
         <Chances event={event} />
         <ChanceChart room={room} event={event} now={now} />
         <p className="event-basis">{basisLine(event, room.currency)}</p>

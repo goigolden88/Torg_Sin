@@ -27,13 +27,14 @@ import {
   NOT_YET_TITLE,
 } from '../rules/event'
 import type { Times } from '../rules/pace'
-import { formatOdds, poolOdds } from '../rules/pool'
+import { formatOdds, poolOdds, settlePool } from '../rules/pool'
 import type { CourtVerdict, EventView, OutcomeView, Payout } from '../rules/protocol'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import type { SavedRoom } from '../store/db'
 import { CourtBlock } from './CourtBlock'
 import { courtCaseOf, eventState } from './courtParts'
+import { Fold } from './Fold'
 import { money, nameOf } from './eventParts'
 import { spanText, viewTimes } from './paceParts'
 import type { Sync } from './useRoom'
@@ -211,6 +212,11 @@ export function EventOutcome({
   const before = eventOutcome(dispute.event, now)?.approved?.outcome ?? null
   const label = (v: CourtVerdict) =>
     v.verdict === 'keep' ? `оставить „${before === null ? '' : title(before)}“` : v.verdict === 'cancel' ? 'отменить — вернуть ставки' : `изменить на „${'outcome' in v ? title(v.outcome) : ''}“`
+  // Кнопка голоса суда — что было на самом деле (макет «Суд», #173): «оставить „Да“» — «Было „Да“»
+  const pick = (v: CourtVerdict) =>
+    v.verdict === 'keep' ? `Было „${before === null ? '' : title(before)}“` : 'outcome' in v ? `Было „${title(v.outcome)}“` : 'Отменить — вернуть ставки'
+  // Суд идёт — выплаты при каждом исходе свёрнуты: что будет при любом решении
+  const courtOpen = !!o?.court && !o.court.decision
 
   return (
     <section className="outcome" aria-label="Исход" onKeyDown={onKey}>
@@ -237,11 +243,14 @@ export function EventOutcome({
           online={online}
           changes={event.outcomes.map((x) => ({ verdict: 'change', outcome: x.id }))}
           label={label}
+          pick={pick}
+          kept={before === null ? undefined : `Утверждён „${title(before)}“`}
           onAsk={(a) =>
             setAsk({ slot: event.id + '/court', form: a.form, question: a.question, note: a.body, button: a.button, busyLabel: a.busyLabel, send: a.run })
           }
         />
       )}
+      {courtOpen && <PayoutsIf room={room} event={event} title={title} />}
       {!online && (mayProposeNow || mayObject || mayDecide || mayVote) && <p className="hint">Действовать можно, когда есть связь с сервером.</p>}
 
       {mayProposeNow &&
@@ -270,15 +279,22 @@ export function EventOutcome({
         (objecting ? (
           <ObjectForm disabled={!online} onObject={objected} onClose={() => setObjecting(false)} />
         ) : (
-          <div className="row">
-            {mayAgree && (
-              <button className="button" type="button" onClick={agreed} disabled={!online}>
-                Согласиться с исходом
+          <div className="outcome-act" role="group" aria-label="Ваш ответ">
+            <p className="hint">
+              {o ? `Предложен „${title(o.proposal.outcome)}“ — ` : ''}
+              {mayAgree ? 'согласны или возразите? Возразить можно до ' : 'возразить можно до '}
+              {o ? formatDateTime(o.objectionUntil) : ''}.
+            </p>
+            <div className="row">
+              {mayAgree && (
+                <button className="button" type="button" onClick={agreed} disabled={!online}>
+                  Согласиться с исходом
+                </button>
+              )}
+              <button className="button secondary" type="button" onClick={() => setObjecting(true)} disabled={!online}>
+                Возразить
               </button>
-            )}
-            <button className="button secondary" type="button" onClick={() => setObjecting(true)} disabled={!online}>
-              Возразить
-            </button>
+            </div>
           </div>
         ))}
       {iAgreed && o?.status === 'proposed' && <p className="hint agreed-mine">Вы согласны с исходом.</p>}
@@ -445,7 +461,8 @@ function OutcomeState({
         {o.voters.length > 0 && <Voters o={o} who={who} />}
         {o.status === 'withdrawn' && o.voters.length > 0 && <li>Большинство голосов — „{NOT_YET_TITLE}“: предложение снято</li>}
       </ul>
-      {approved && o.status !== 'cancelled' && <Payouts room={room} event={event} o={o} winner={approved.outcome} title={title} />}
+      {/* Суд идёт — выплаты утверждённого не окончательны: они свёрнуты вместе с другими исходами (PayoutsIf) */}
+      {approved && o.status !== 'cancelled' && !(o.court && !o.court.decision) && <Payouts room={room} event={event} settled={o} winner={approved.outcome} title={title} />}
     </>
   )
 }
@@ -508,20 +525,39 @@ function Voters({ o, who }: { o: OutcomeView; who: (id: string) => string }) {
   )
 }
 
+// Выплаты при каждом исходе, пока суд не решил (#173, макет «Суд»): свёрнуто строкой «Выплаты при „Да“ и
+// при „Нет“»; раскрыто — таблица на каждый исход (settlePool — те же правила, что у сервера) и что будет
+// при отмене. Считаются, не хранятся
+function PayoutsIf({ room, event, title }: { room: SavedRoom; event: EventView; title: (id: string) => string }) {
+  const names = event.outcomes.map((x) => `„${x.title}“`)
+  const head = names.length === 2 ? `Выплаты при ${names[0]} и при ${names[1]}` : 'Выплаты при каждом исходе'
+  return (
+    <Fold title={head}>
+      {event.outcomes.map((x) => (
+        <Payouts key={x.id} room={room} event={event} settled={settlePool(event.bets, x.id)} winner={x.id} title={title} head={`При „${x.title}“`} />
+      ))}
+      <p className="hint">Суд отменит — ставки возвращаются, выплат нет.</p>
+    </Fold>
+  )
+}
+
 // Таблица выплат по утверждённому исходу (settlePool на сервере): кто поставил — получил — итог;
-// на телефоне — карточки. Сверху — основание: банк, ставки на выигравший исход, коэффициент
+// на телефоне — карточки. Сверху — основание: банк, ставки на выигравший исход, коэффициент. head —
+// заголовок вместо «Выплаты» (выплаты при исходе, пока решает суд)
 function Payouts({
   room,
   event,
-  o,
+  settled: o,
   winner,
   title,
+  head = 'Выплаты',
 }: {
   room: SavedRoom
   event: EventView
-  o: OutcomeView
+  settled: { void: boolean; payouts: Payout[] }
   winner: string
   title: (id: string) => string
+  head?: string
 }) {
   const odds = poolOdds(
     event.outcomes.map((x) => x.id),
@@ -537,8 +573,8 @@ function Payouts({
     basis = `банк ${sum(odds.bank)}, на „${title(winner)}“ ${sum(onWinner?.stake ?? 0)} — коэффициент ${formatOdds(onWinner?.odds ?? null)}: поставившие на „${title(winner)}“ делят банк по своим ставкам, остальные теряют ставку`
   }
   return (
-    <section className="payouts-box" aria-label="Выплаты">
-      {o.void ? <p className="outcome-head">Без игры: ставки возвращены</p> : <h3>Выплаты</h3>}
+    <section className="payouts-box" aria-label={head}>
+      {o.void ? <p className="outcome-head">{head === 'Выплаты' ? 'Без игры: ставки возвращены' : `${head} — без игры: ставки возвращаются`}</p> : <h3>{head}</h3>}
       <p className="hint">{o.void ? `Каждому — его сумма: ${basis}.` : basis[0].toUpperCase() + basis.slice(1) + '.'}</p>
       {o.payouts.length === 0 ? (
         <p className="hint">Ставок не было.</p>

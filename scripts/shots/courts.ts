@@ -56,13 +56,29 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
       const scroll = await device.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
       if (scroll > 0) throw new Error(`${where} на ${size.width} px: прокрутка вбок ${scroll} px`)
     }
-    // Кнопки исхода, апелляции и суда не ниже 44 px; без прокрутки вбок
+    // Кнопки исхода, апелляции и суда не ниже 44 px; без прокрутки вбок. Замер (#173, правила вёрстки п. 11):
+    // шаги полосы, пилюли мест и кнопки исхода — надпись не вылезла и не за краем окна; кнопки голоса — одной высоты
     const check = async (device: Device, where: string) => {
       await noScroll(device, where)
       const low = await device.eval<number>(
         `[...document.querySelectorAll('section[aria-label="Исход"] button')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: кнопок ниже 44 px — ${low}`)
+      const bad = await device.eval<string[]>(`[...document.querySelectorAll('.steps li, section[aria-label="Исход"] button, section[aria-label="Исход"] .pill')]
+        .filter((el) => el.offsetParent !== null)
+        .filter((el) => { const r = el.getBoundingClientRect(); return el.scrollWidth > el.clientWidth + 1 || r.left < 0 || r.right > innerWidth + 0.5 })
+        .map((el) => el.innerText.trim())`)
+      if (bad.length > 0) throw new Error(`${where} на ${size.width} px: надпись вылезла или за краем — ${bad.join(' | ')}`)
+      const heights = await device.eval<number[]>(
+        `[...document.querySelectorAll('.vote-row .button')].filter((b) => b.offsetParent !== null).map((b) => Math.round(b.getBoundingClientRect().height))`,
+      )
+      if (new Set(heights).size > 1) throw new Error(`${where} на ${size.width} px: кнопки голоса разной высоты — ${heights.join(', ')}`)
+    }
+    // Полоса шагов: текущий шаг (aria-current) и все шаги по порядку
+    const step = async (device: Device, now: string, steps: string) => {
+      await device.waitIn('.steps [aria-current="step"]', now)
+      const all = await device.eval<string>(`[...document.querySelectorAll('.steps li')].map((li) => li.innerText.trim()).join(' · ')`)
+      if (all !== steps) throw new Error(`Шаги спора на ${size.width} px: ${all}, а ждали ${steps}`)
     }
 
     // Событие: приём на 3 секунды по часам сервера, ставки, предложение «Да», сутки без возражений
@@ -92,6 +108,7 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.waitText('Утверждён „Да“ — без возражений')
     await v.waitText(', если до неё нет апелляции.')
     await v.waitIn(APPEAL, 'Подать апелляцию')
+    await step(v, 'Апелляция', 'Приём · Исход · Апелляция · Окончательно')
     await check(v, 'Событие: можно подать апелляцию')
     await v.shot('80-apellyatsiya-mozhno-podat')
     await v.press('Подать апелляцию')
@@ -101,12 +118,23 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.press('Подать апелляцию')
     await v.waitIn('.modal', 'Апелляция одна на событие. Суд: ведущий и 2 присяжных по жребию, у каждого — 3 дня на голос, решение окончательное.')
     await v.shot('80a-apellyatsiya-podtverzhdenie')
-    await confirmTwice(v, 'Апелляция: Вера (вы)')
-    await v.waitIn(COURT, 'ещё не голосовал(а)')
-    await v.waitIn(COURT, 'проверить может любой')
+    await confirmTwice(v, 'Утверждён „Да“ — Вера (вы) оспорил(а)')
+    await v.waitIn(APPEAL, '«Боря срезал через протоку — по треку видно»')
+    await v.waitIn(COURT, 'Суд · 3 места')
+    await v.waitIn(COURT, 'голосов 0 из 3')
+    await v.waitIn(COURT, 'ещё нет')
     await v.waitText('Подана апелляция — окончательно, когда решит суд.')
+    await step(v, 'Суд', 'Приём · Исход · Апелляция · Суд · Окончательно')
     await check(v, 'Событие: суд идёт')
     await v.shot('81-sud-idyot')
+    // Жребий свёрнут: «проверить» — зерно целиком и порядок кандидатов; выплаты при каждом исходе — тоже свёрнуты
+    await v.press('Жребий: зерно 5eed0063… — проверить')
+    await v.waitIn(COURT, '5eed0063a1b2c3d4')
+    await v.waitIn(COURT, 'проверить может любой')
+    await v.press('Выплаты при „Да“ и при „Нет“')
+    await v.waitIn('section[aria-label="При „Нет“"]', 'Вера (вы)')
+    await check(v, 'Событие: жребий и выплаты раскрыты')
+    await v.shot('81a-zhrebiy-i-vyplaty')
 
     // Суд: Аня (ведущая не ставила — первая) и двое по жребию; третий кандидат — запасной
     const pool = (await state()).events.find((e) => e.id === event.id)?.outcome?.court
@@ -117,7 +145,7 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     // Женя тоже ставил на «Нет» — присоединяется с подтверждением
     const z = deviceOf(zhenya)
     await z.goto(eventHref)
-    await z.waitIn(APPEAL, 'Апелляция: Вера')
+    await z.waitIn(APPEAL, 'Вера оспорил(а)')
     await z.press('Присоединиться')
     await z.waitText('Присоединиться к апелляции?')
     await confirmTwice(z, 'Присоединились: Женя (вы)')
@@ -144,12 +172,19 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await j.shot('84-komnata-vy-v-sude')
     await j.goto(eventHref)
     await j.waitText('Вы в суде: голос до')
+    await j.waitIn('[aria-label="Ваш голос"]', 'Как было на самом деле?')
+    const jVotes = await j.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
+    if (jVotes.join('|') !== 'Было „Да“|Было „Нет“|Отменить — вернуть ставки') throw new Error('Голоса суда по событию: ' + jVotes.join(', '))
+    await j.waitIn(COURT, 'до ') // своё место — со сроком
     await check(j, 'Событие: член суда')
     await j.shot('85-chlen-suda-golosuet')
-    await j.press('Изменить на „Нет“')
+    await j.press('Было „Нет“')
+    await j.waitIn('.modal', 'Это голос «изменить на „Нет“».')
     await j.waitIn('.modal', 'Голос не изменить.')
     await j.shot('85a-golos-podtverzhdenie')
     await confirmTwice(j, 'голос: изменить на „Нет“')
+    await j.waitIn(COURT, 'голосов 1 из 3')
+    await j.waitIn(COURT, 'проголосовал(а)')
 
     // Ведущая не заинтересована — досрочно заменяет молчащего: причина, окно, следующий по жребию
     await host.goto(eventHref)
@@ -170,6 +205,9 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.waitText('Решение суда: изменить на „Нет“')
     await v.waitText('Утверждён „Нет“ — судом')
     await v.waitIn('section[aria-label="Ваша позиция"]', 'Утверждён „Нет“: вы поставили 500 ₽, получили')
+    // Окончательно — пройдены все пять шагов, текущего нет
+    const done = await v.eval<number>(`document.querySelectorAll('.steps li.done').length - document.querySelectorAll('.steps [aria-current]').length`)
+    if (done !== 5) throw new Error('Решение суда: пройдено шагов ' + done + ' из 5')
     await check(v, 'Событие: решение суда')
     await v.shot('87-reshenie-suda')
 
@@ -197,8 +235,9 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.fill('Причина апелляции', 'Ветер был боковой — видно на видео')
     await v.press('Подать апелляцию')
     await v.waitIn('.modal', 'Апелляция одна на пари.')
-    await confirmTwice(v, 'Апелляция: Вера (вы)')
-    await v.waitIn(COURT, 'ещё не голосовал(а)')
+    await confirmTwice(v, 'Утверждено: прав автор — Вера (вы) оспорил(а)')
+    await v.waitIn(COURT, 'ещё нет')
+    await step(v, 'Суд', 'Приём · Исход · Апелляция · Суд · Окончательно')
     await check(v, 'Пари: суд идёт')
     await v.shot('88-pari-sud-idyot')
 
@@ -209,7 +248,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     const oj = deviceOf(offerJuror)
     await oj.goto(offerHref)
     await oj.waitText('Вы в суде: голос до')
-    await oj.waitIn(COURT, 'Изменить на „прав соперник“')
+    const ojVotes = await oj.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
+    if (ojVotes.join('|') !== 'Сбылось|Не сбылось|Отменить — вернуть ставки') throw new Error('Голоса суда по пари: ' + ojVotes.join(', '))
     await check(oj, 'Пари: член суда')
     await oj.shot('89-pari-chlen-suda')
     await oj.press('Отменить — вернуть ставки')

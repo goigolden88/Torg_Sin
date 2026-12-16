@@ -247,7 +247,12 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     await boryaPhone.goto(offerHref(lapse))
     await boryaPhone.waitIn('section[aria-label="Суд"]', 'Вы в суде')
     const votes = await boryaPhone.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
-    if (votes.join('|') !== 'Изменить на „прав автор“|Изменить на „прав соперник“|Отменить — вернуть ставки') throw new Error('Голоса суда по пари: ' + votes.join(', '))
+    // Голос (#173) — что было на самом деле: «Сбылось» (прав автор: его сторона «сбудется»), «Не сбылось», отмена
+    if (votes.join('|') !== 'Сбылось|Не сбылось|Отменить — вернуть ставки') throw new Error('Голоса суда по пари: ' + votes.join(', '))
+    // Суд без апелляции (молчание без общего гаранта) — шага «Апелляция» нет, текущий — «Суд»
+    await boryaPhone.waitIn('.steps [aria-current="step"]', 'Суд')
+    const steps = await boryaPhone.eval<string>(`[...document.querySelectorAll('.steps li')].map((li) => li.innerText.trim()).join(' · ')`)
+    if (steps !== 'Приём · Исход · Суд · Окончательно') throw new Error('Шаги пари в суде без апелляции: ' + steps)
     await check(boryaPhone, 'Пари: суд без гаранта')
     await boryaPhone.shot('63b-pari-sud-bez-garanta')
 

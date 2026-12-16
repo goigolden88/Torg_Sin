@@ -83,6 +83,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     await borya.shot('24-predlozhit-iskhod')
     await confirmTwice(borya, 'возразить до')
     await borya.waitIn(POSITION, 'если выиграет — получите') // не утверждён — прикидка, как прежде
+    await borya.waitIn('.steps [aria-current="step"]', 'Исход') // полоса шагов (#173): приём пройден
     await borya.shot('25-iskhod-predlozhen')
 
     // Вера ставила на «Нет» — возражает с причиной; у Бори появляется само (опрос раз в 5 с)
@@ -114,6 +115,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     // ставили Боря и Вера, ведущая решила возражение
     await borya.waitText(', если до неё нет апелляции.')
     await borya.waitText('Апелляции нет: все участники заинтересованы.')
+    await borya.waitIn('.steps [aria-current="step"]', 'Апелляция') // срок апелляции идёт
     await shotWide(borya, '28-utverzhden-vyplaty')
     await vera.waitText('Утверждён „Нет“ — ведущим')
     await position(vera, 'Утверждён „Нет“: вы поставили 500 ₽, получите 800 ₽ — итог +300 ₽')

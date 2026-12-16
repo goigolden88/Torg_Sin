@@ -13,7 +13,6 @@ import {
   nextBid,
   offerSidesOf,
   offerState,
-  offerSteps,
   outbid,
   promiseLine,
   promiseOf,
@@ -117,25 +116,6 @@ function simple(extra: Partial<OfferView> = {}): OfferView {
     ...extra,
   }
 }
-
-describe('полоса шагов пари', () => {
-  it('открытое — «Приём», у торга — «Торг»', () => {
-    expect(offerSteps('open', null, false)).toEqual({ steps: ['Приём', 'Исход', 'Окончательно'], current: 0, done: false })
-    expect(offerSteps('open', null, true)?.steps[0]).toBe('Торг')
-  })
-
-  it('принятое — «Исход» до окончательного; окончательно и отменено судом — всё пройдено', () => {
-    expect(offerSteps('accepted', 'marking', false)).toMatchObject({ current: 1, done: false })
-    expect(offerSteps('accepted', 'court', false)).toMatchObject({ current: 1, done: false })
-    expect(offerSteps('accepted', 'approved', false)).toMatchObject({ current: 1, done: false })
-    expect(offerSteps('accepted', 'final', false)).toMatchObject({ current: 2, done: true })
-    expect(offerSteps('accepted', 'cancelled', false)).toMatchObject({ current: 2, done: true })
-  })
-
-  it('не состоялось — полосы нет', () => {
-    for (const s of ['expired', 'withdrawn', 'countered', 'failed'] as const) expect(offerSteps(s, null, false)).toBeNull()
-  })
-})
 
 describe('«Ещё условия» одной строкой', () => {
   const at = Date.UTC(2026, 11, 16, 9, 0)
