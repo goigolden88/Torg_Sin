@@ -102,6 +102,11 @@ export function OfferOutcome({
       : v.verdict === 'cancel'
         ? 'отменить — вернуть ставки'
         : `изменить на „${'winner' in v ? winnerLabel(v.winner) : ''}“`
+  // Кнопка голоса суда — что было на самом деле (#173): прав автор — сбылась его сторона («сбудется» —
+  // «Сбылось», «не сбудется» — «Не сбылось»). Порядок — «Сбылось» первым, как «Да» у пула
+  const happened = (w: OfferSide) => ((w === 'author') === (offer.side === 'yes') ? 'Сбылось' : 'Не сбылось')
+  const pick = (v: CourtVerdict) => (v.verdict === 'keep' ? (before ? happened(before) : '') : 'winner' in v ? happened(v.winner) : 'Отменить — вернуть ставки')
+  const yesFirst: OfferSide[] = offer.side === 'yes' ? ['author', 'taker'] : ['taker', 'author']
 
   function askMark(winner: OfferSide) {
     if (!mySide) return
@@ -215,8 +220,10 @@ export function OfferOutcome({
         c={court}
         now={now}
         online={online}
-        changes={SIDES.map((w) => ({ verdict: 'change', winner: w }))}
+        changes={yesFirst.map((w) => ({ verdict: 'change', winner: w }))}
         label={label}
+        pick={pick}
+        kept={before ? `Утверждено: ${winnerLabel(before)}` : undefined}
         why={none ? courtWhy(room, offer, out.marks) : undefined}
         onAsk={onAsk}
       />

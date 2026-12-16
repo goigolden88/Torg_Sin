@@ -32,6 +32,8 @@ import { money, nameOf } from './eventParts'
 import { historyHref } from './historyParts'
 import { LotList, LotStatusLine } from './LotList'
 import { mayCallChat, mayStartNew } from './memberParts'
+import { lotSteps } from './stepParts'
+import { StepsBar } from './StepsBar'
 import {
   afterLine,
   LOT_COURT_WHY,
@@ -205,6 +207,7 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
           <LotStatusLine room={room} lot={l} now={now} />
         </p>
         <h2 className="event-title">{l.title}</h2>
+        <StepsBar steps={lotSteps({ status: out.status, court: l.court })} />
         <p className="lot-best">
           <span className="lot-best-value">{sum(top.amount)}</span>
           <span className="lot-best-who">{top.label}</span>

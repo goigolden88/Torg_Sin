@@ -49,6 +49,8 @@ import { historyHref, offerPastNow } from './historyParts'
 import { mayCallChat, mayStartNew } from './memberParts'
 import { OfferList } from './OfferList'
 import { OfferOutcome } from './OfferOutcome'
+import { offerSteps } from './stepParts'
+import { StepsBar } from './StepsBar'
 import {
   amountsOddsLabel,
   auctionResultText,
@@ -62,8 +64,6 @@ import {
   offerSidesOf,
   offerState,
   OfferStatusLine,
-  offerSteps,
-  type OfferSteps,
   promiseSummary,
   OfferSubjectFlag,
   outbid,
@@ -147,8 +147,8 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const mayTake = !!auction && checkTakeBid(state, me, now) === null
   const result = auctionResultText(room, o, now)
   const mayRepeat = !!auction && status === 'failed' && me === o.authorId && !dropped
-  // Полоса шагов (#172) и «Принять N» — сумма, которую ставит принявший
-  const steps = offerSteps(status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction)
+  // Полоса шагов (#173: апелляция и суд — своими шагами) и «Принять N» — сумма, которую ставит принявший
+  const steps = offerSteps(o, status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction)
   const acceptLabel = !o.promise && stakes ? `Принять ${sum(stakes.taker)}` : 'Принять'
 
   function askTake() {
@@ -218,7 +218,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
       <div className="event-main">
         <BackLink href={back} />
         <h2 className="event-title">{offer.condition}</h2>
-        {steps && <StepsBar steps={steps} />}
+        <StepsBar steps={steps} />
         <p>
           <OfferStatusLine room={room} offer={offer} now={now} />
         </p>
@@ -408,20 +408,6 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
         />
       )}
     </div>
-  )
-}
-
-// Полоса шагов пари (#172): пройденные — отмечены, текущий — выделен (aria-current). Общая полоса всех
-// видов с апелляцией и судом — задача «Исход, апелляция, суд»
-function StepsBar({ steps }: { steps: OfferSteps }) {
-  return (
-    <ol className="steps" aria-label="Шаги пари">
-      {steps.steps.map((s, i) => (
-        <li key={s} className={i < steps.current || steps.done ? 'done' : undefined} aria-current={i === steps.current ? 'step' : undefined}>
-          {s}
-        </li>
-      ))}
-    </ol>
   )
 }
 

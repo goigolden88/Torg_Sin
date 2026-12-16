@@ -1861,11 +1861,16 @@ h3 {
   gap: 0.75rem;
 }
 
-/* Исход пари: подсказка и кнопки отметки / решения гаранта одним блоком */
+/* Действие исхода — отметка, решение гаранта, согласие или возражение, голос суда (#173: «прежние
+   действия в новом виде»): карточкой с рамкой цвета предупреждения — ждёт вас */
 .outcome-act {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .outcome-act > p {
@@ -1880,8 +1885,9 @@ h3 {
   background: var(--surface);
 }
 
-/* Апелляция и суд в блоке исхода (Р-24): свои подблоки под чертой; места суда — карточками в одну
-   колонку на телефоне, от 600 px — строкой с переносом; зерно жребия — мелко, переносится по знакам */
+/* Апелляция и суд в блоке исхода (Р-24; вид — #173, макет «Суд»): апелляция и суд — карточками; в
+   суде — заголовок «Суд · 3 места» и «голосов N из M» строкой с переносом, места карточками (имя слева,
+   пилюля справа), жребий свёрнут; зерно жребия — мелко, переносится по знакам */
 .court {
   display: flex;
   flex-direction: column;
@@ -1896,8 +1902,10 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .court-box h4 {
@@ -1906,7 +1914,57 @@ h3 {
 
 .court-box > p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.court-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.court-head {
+  font-weight: 700;
+}
+
+.court-reason {
+  color: var(--muted);
+}
+
+.seat-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.seats > li.mine {
+  border-color: var(--warn);
+}
+
+/* Голос суда: кнопки исходов поровну в ряд, переносятся при нехватке места */
+.vote-row > .button {
+  flex: 1 1 8rem;
+}
+
+/* Свёрнутый блок (Fold): жребий, выплаты при каждом исходе */
+.fold {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.fold-body > p {
+  margin: 0;
 }
 
 .seats {
@@ -1953,20 +2011,6 @@ h3 {
   vertical-align: middle;
   background: var(--warn-soft);
   color: var(--warn);
-}
-
-@media (min-width: 600px) {
-  .seats > li {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 0.75rem;
-  }
-
-  .seats > li > .row,
-  .seats > li > form {
-    flex-basis: 100%;
-  }
 }
 
 .payouts-box {
@@ -2883,36 +2927,37 @@ h3 {
   margin: 0;
 }
 
-/* Полоса шагов пари (#172): пройденные — цветом «да», текущий — цветом главной кнопки; строка переносится */
+/* Полоса шагов спора (#173, макет — экран «Суд»): отрезки с чертой сверху; пройденные — черта цвета «да»,
+   текущий — цвета предупреждения, остальные — линии. Отрезки делят строку поровну и переносятся
+   целиком, когда надписи не влезают (5 шагов на 320 px — в две строки) */
 .steps {
   list-style: none;
   margin: 0 0 0.5rem;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.35rem 0.3rem;
 }
 
 .steps li {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.9rem;
-  padding: 0 0.7rem;
-  border-radius: 999px;
-  background: var(--surface-2);
+  flex: 1 1 auto;
+  min-width: min-content;
+  padding: 0.35rem 0.25rem 0;
+  border-top: 3px solid var(--line);
   color: var(--muted);
   font-size: 0.85rem;
   font-weight: 600;
+  text-align: center;
 }
 
 .steps li.done {
-  background: var(--yes-soft);
-  color: var(--yes);
+  border-top-color: var(--yes);
+  color: var(--text);
 }
 
-.steps li[aria-current='step'] {
-  background: var(--button);
-  color: var(--button-text);
+.steps li.now {
+  border-top-color: var(--warn);
+  color: var(--text);
 }
 
 /* Стороны пари крупно (#172): имя и сторона слева, сумма справа; своя строка — акцентом; под ними —

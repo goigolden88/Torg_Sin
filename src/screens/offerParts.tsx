@@ -19,13 +19,12 @@ import {
   subjectIsSide,
   type AuctionState,
   type OfferOutcome,
-  type OfferPhase,
   type OfferSide,
   type OfferState,
   type OfferStakes,
   type RoomRoles,
 } from '../rules/offer'
-import type { OfferStatus, OfferView } from '../rules/protocol'
+import type { OfferView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import { courtCaseOf } from './courtParts'
 import { money, nameOf } from './eventParts'
@@ -470,20 +469,6 @@ export function OfferStatusLine({ room, offer, now }: { room: SavedRoom; offer: 
       открыто — приём до {formatDateTime(offer.closesAt)}, осталось {formatCountdown(offer.closesAt - now)}
     </span>
   )
-}
-
-// Полоса шагов пари (#172): «Приём» (у торга — «Торг») · «Исход» · «Окончательно» и текущий шаг по статусу
-// и фазе исхода; пройдены — шаги до текущего, у окончательного — все. Не состоялось (истекло, отозвано,
-// закрыто встречным, торг без встречных) — полосы нет. Апелляция и суд — своими шагами в общей полосе
-// всех видов (задача «Исход, апелляция, суд»); до неё суд — внутри «Исхода»
-export type OfferSteps = { steps: string[]; current: number; done: boolean }
-
-export function offerSteps(status: OfferStatus, phase: OfferPhase | null, auction: boolean): OfferSteps | null {
-  const steps = [auction ? 'Торг' : 'Приём', 'Исход', 'Окончательно']
-  if (status === 'open') return { steps, current: 0, done: false }
-  if (status !== 'accepted') return null
-  if (phase === 'final' || phase === 'cancelled') return { steps, current: 2, done: true }
-  return { steps, current: 1, done: false }
 }
 
 // «Ещё условия» свёрнуто (#172) — одной строкой текущих значений: «кэф 3 к 1 · приём до … · исход к … ·

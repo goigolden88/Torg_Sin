@@ -4,7 +4,12 @@
 // срок места и решение идут между опросами. Голоса видны всем сразу (Р-11). Каждое действие — окном
 // подтверждения экрана (onAsk: номер запроса по спору, действию и выбору — Р-13). Esc закрывает форму
 // причины здесь, не уводя с экрана. Лот (Р-38) — только суд по «Не получил»: апелляции нет, голоса —
-// «передано» / «не передано» (changes), большинства нет — не передано
+// «передано» / «не передано» (changes), большинства нет — не передано.
+// Вид (#173, Р-50; макет — экран «Суд»): апелляция — кто оспорил что и причина цитатой; суд — «Суд · 3
+// места» и «голосов N из M», места карточками (вы — сроком, остальные — «проголосовал(а)» / «ещё нет»,
+// голос — строкой под карточкой: голоса видны всем, Р-11; замена — пометкой), жребий свёрнут — зерно и
+// «проверить»; ваш голос — «Как было на самом деле?» кнопками по исходу («Было „Да“» / «Было „Нет“»,
+// pick), «отменить — вернуть ставки» — вторичной кнопкой ниже: правила суда её разрешают
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { fileAppeal, joinAppeal, judgeCourt, replaceJuror, type CourtKind, type Result } from '../api'
 import {
@@ -29,6 +34,7 @@ import { formKey } from '../rules/request'
 import type { SavedRoom } from '../store/db'
 import { ChatButton } from './ChatButton'
 import { courtRoomOf } from './courtParts'
+import { Fold } from './Fold'
 import { nameOf } from './eventParts'
 import { mayCallChat } from './memberParts'
 import { capital, spanText, viewTimes } from './paceParts'
@@ -56,6 +62,8 @@ export function CourtBlock({
   online,
   changes,
   label,
+  pick = (v) => cap(label(v)),
+  kept,
   why,
   onAsk,
 }: {
@@ -69,6 +77,10 @@ export function CourtBlock({
   online: boolean
   changes: CourtVerdict[] // все «изменить на …» спора: исходы события / стороны пари — правила отберут
   label: (v: CourtVerdict) => string // «оставить „Да“», «изменить на „Нет“», «отменить — вернуть ставки»
+  // Кнопка голоса — что было на самом деле: «Было „Да“», «Было „сбудется“»; нет — label с большой буквы
+  pick?: (v: CourtVerdict) => string
+  // Что утверждено до апелляции — для «Утверждён „Да“ — Вера оспорил(а)»; нет — «Исход»
+  kept?: string
   // Почему суд без апелляции, если не как обычно: у пари без гаранта (Р-36) — «Стороны разошлись»,
   // «Вера промолчал(а) 3 дня»; нет — «3 дня без общего гаранта» у пари, «Исход ждал суда» у события
   why?: string
@@ -146,9 +158,11 @@ export function CourtBlock({
             : v.verdict === 'undelivered'
               ? 'Будет большинство за это — лот не передан, никто никому не должен.'
               : 'Будет большинство за это — ставки возвращаются, выплат нет.'
+    // Кнопка — что было («Было „Нет“»); в окне — и что это значит для исхода («изменить на „Нет“»)
+    const means = pick(v).toLowerCase() === label(v).toLowerCase() ? [] : [`Это голос «${label(v)}».`]
     onAsk({
-      question: `Ваш голос: ${label(v)}?`,
-      body: [effect, 'Суд решает большинством поданных голосов, когда проголосуют все или пройдут сроки мест.', 'Голос не изменить.'],
+      question: `Ваш голос: ${pick(v)}?`,
+      body: [...means, effect, 'Суд решает большинством поданных голосов, когда проголосуют все или пройдут сроки мест.', 'Голос не изменить.'],
       button: 'Голосовать',
       busyLabel: 'Голосую…',
       form: formKey(room.id, target, 'judge', v.verdict, 'outcome' in v ? v.outcome : 'winner' in v ? v.winner : ''),
@@ -180,12 +194,13 @@ export function CourtBlock({
       {!online && (mayAppeal || mayJoin || verdicts.length > 0) && <p className="hint">Действовать можно, когда есть связь с сервером.</p>}
       {showAppeal && (
         <section className="court-box" aria-label="Апелляция">
-          <h4>Апелляция</h4>
           {a ? (
             <>
-              <p>
-                Апелляция: {who(a.by)}, {formatDateTime(a.at)}, причина: {a.reason}
+              <p className="court-head">
+                {kept ?? 'Исход'} — {who(a.by)} оспорил(а)
               </p>
+              <p className="court-reason">«{a.reason}»</p>
+              <p className="hint">Апелляция: {formatDateTime(a.at)}</p>
               {a.joined.length > 0 && (
                 <p className="hint">Присоединились: {a.joined.map((j) => `${who(j.by)} (${formatDateTime(j.at)})`).join(', ')}</p>
               )}
@@ -198,7 +213,10 @@ export function CourtBlock({
               )}
             </>
           ) : appealError === NO_JUDGES ? (
-            <p className="hint">Апелляции нет: все участники заинтересованы.</p>
+            <>
+              <h4>Апелляция</h4>
+              <p className="hint">Апелляции нет: все участники заинтересованы.</p>
+            </>
           ) : form?.kind === 'appeal' ? (
             <ReasonForm
               label="Причина апелляции"
@@ -211,48 +229,51 @@ export function CourtBlock({
               onClose={() => setForm(null)}
             />
           ) : (
-            <div className="row">
-              <button className="button secondary" type="button" onClick={() => setForm({ kind: 'appeal' })} disabled={!online}>
-                Подать апелляцию
-              </button>
-            </div>
+            <>
+              <h4>Апелляция</h4>
+              <p className="hint">Не согласны с исходом — подайте апелляцию с причиной: решит суд.</p>
+              <div className="row">
+                <button className="button secondary" type="button" onClick={() => setForm({ kind: 'appeal' })} disabled={!online}>
+                  Подать апелляцию
+                </button>
+              </div>
+            </>
           )}
         </section>
       )}
 
       {c && state && (
         <section className="court-box" aria-label="Суд">
-          <h4>Суд</h4>
+          <div className="court-title">
+            <h4>
+              Суд · {state.seats.length} {places(state.seats.length)}
+            </h4>
+            <span className="hint">
+              голосов {state.seats.filter((s) => s.vote).length} из {state.seats.length}
+            </span>
+          </div>
           <p className="hint">
             {c.appeal ? 'По апелляции' : why ? `${capital(why)} — решает суд` : kind === 'offer' ? `${capital(spanText(times.silence))} без общего гаранта — решает суд` : 'Исход ждал суда'}, собран {formatDateTime(c.drawnAt)}. У каждого места — {seatSpan}; нет голоса — место переходит
             следующему по жребию. Решает большинство поданных голосов, решение окончательное.
           </p>
           <ol className="seats" aria-label="Места суда">
             {state.seats.map((s, i) => (
-              <li key={i} className={s.vote ? 'voted' : ''}>
-                <span className="seat-who">
-                  {s.member === null ? 'Место пустое — запасные кончились' : who(s.member)}
-                  {s.member !== null && s.member === c.hostId ? ', ведущий' : ''}
-                </span>
-                {s.member !== null && (
-                  <span>
-                    {s.vote ? (
-                      <>
-                        голос: {label(s.vote)}
-                        <span className="hint"> · {formatDateTime(s.vote.at)}</span>
-                      </>
-                    ) : decision || now >= s.until ? (
-                      <span className="hint">не голосовал(а)</span>
-                    ) : (
-                      <>
-                        ещё не голосовал(а) <span className="hint">· до {formatDateTime(s.until)}, осталось {formatCountdown(s.until - now)}</span>
-                      </>
-                    )}
+              <li key={i} className={s.vote ? 'voted' : s.member === me && !decision ? 'mine' : ''}>
+                <div className="seat-row">
+                  <span className="seat-who">
+                    {s.member === null ? 'Место пустое — запасные кончились' : who(s.member)}
+                    {s.member !== null && s.member === c.hostId ? ', ведущий' : ''}
+                  </span>
+                  {s.member !== null && <SeatPill seat={s} me={me} over={!!decision || now >= s.until} />}
+                </div>
+                {s.vote && (
+                  <span className="hint">
+                    голос: {label(s.vote)} · {formatDateTime(s.vote.at)}
                   </span>
                 )}
                 {s.replaced && (
-                  <span className="hint">
-                    вместо {nameOf(room, s.replaced.member)}: {s.replaced.by ? `заменён(а) ведущим — ${s.replaced.reason ?? ''}` : `молчал(а) ${seatSpan}`},{' '}
+                  <span className="hint seat-replaced">
+                    замена: вместо {nameOf(room, s.replaced.member)}: {s.replaced.by ? `заменён(а) ведущим — ${s.replaced.reason ?? ''}` : `молчал(а) ${seatSpan}`},{' '}
                     {formatDateTime(s.replaced.at)}
                   </span>
                 )}
@@ -278,12 +299,14 @@ export function CourtBlock({
               </li>
             ))}
           </ol>
-          <p className="hint seed">
-            Кандидаты по порядку жребия: {state.order.map((m) => nameOf(room, m)).join(', ')} — первые {Math.min(COURT_SIZE, state.order.length)} в суде,
-            дальше запасные. Зерно жребия: <span className="seed-value">{c.seed}</span> — проверить может любой.
-          </p>
+          <Fold title={`Жребий: зерно ${c.seed.length > 8 ? c.seed.slice(0, 8) + '…' : c.seed} — проверить`}>
+            <p className="hint seed">
+              Зерно жребия: <span className="seed-value">{c.seed}</span>. Кандидаты по порядку жребия: {state.order.map((m) => nameOf(room, m)).join(', ')} — первые{' '}
+              {Math.min(COURT_SIZE, state.order.length)} в суде, дальше запасные. Порядок получается из зерна и списка кандидатов — проверить может любой.
+            </p>
+          </Fold>
 
-          {decision ? (
+          {decision && (
             <p className="outcome-head approved">
               Решение суда:{' '}
               {decision.majority
@@ -292,25 +315,34 @@ export function CourtBlock({
               ,{' '}
               {formatDateTime(decision.at)}, голоса: {tally(state.seats, label)}. Решение окончательное.
             </p>
-          ) : (
-            <p className="hint">Голосов: {state.seats.filter((s) => s.vote).length} из {state.seats.length}.</p>
           )}
 
           {/* Суд ждёт голосов — «Позвать в чат» (#150): сообщение без имён, ссылка на этот спор */}
           {!decision && mayCallChat(room) && <ChatButton room={room} screen={{ kind, id: target }} news={{ kind: 'court', target: kind, title }} />}
 
           {verdicts.length > 0 && mySeat && (
-            <div className="outcome-act" role="group" aria-label="Ваш голос">
+            <div className="outcome-act court-vote" role="group" aria-label="Ваш голос">
+              <p className="court-head">{kind === 'lot' ? 'Лот передан?' : 'Как было на самом деле?'}</p>
               <p className="hint">
-                Вы в суде: голос до {formatDateTime(mySeat.until)}, осталось {formatCountdown(mySeat.until - now)}. Голоса видны всем сразу.
+                Вы в суде: голос до {formatDateTime(mySeat.until)}, осталось {formatCountdown(mySeat.until - now)}.
               </p>
-              <div className="row">
-                {verdicts.map((v) => (
-                  <button key={label(v)} className={v.verdict === 'cancel' || v.verdict === 'undelivered' ? 'button secondary' : 'button'} type="button" onClick={() => askVote(v)} disabled={!online}>
-                    {cap(label(v))}
-                  </button>
-                ))}
+              <div className="row vote-row">
+                {verdicts
+                  .filter((v) => v.verdict !== 'cancel')
+                  .map((v) => (
+                    <button key={label(v)} className="button" type="button" onClick={() => askVote(v)} disabled={!online}>
+                      {pick(v)}
+                    </button>
+                  ))}
               </div>
+              {verdicts.some((v) => v.verdict === 'cancel') && (
+                <div className="row">
+                  <button className="button secondary" type="button" onClick={() => askVote({ verdict: 'cancel' })} disabled={!online}>
+                    {pick({ verdict: 'cancel' })}
+                  </button>
+                </div>
+              )}
+              <p className="hint">Голос не изменить. Решает большинство; голоса видны всем сразу.</p>
             </div>
           )}
         </section>
@@ -321,6 +353,19 @@ export function CourtBlock({
 
 function cap(s: string): string {
   return s[0].toUpperCase() + s.slice(1)
+}
+
+// «1 место», «2 места», «5 мест»
+function places(n: number): string {
+  return n === 1 ? 'место' : n >= 2 && n <= 4 ? 'места' : 'мест'
+}
+
+// Пилюля места: проголосовал(а) / вы — срок голоса / ещё нет / не голосовал(а) (суд решил или срок прошёл)
+function SeatPill({ seat, me, over }: { seat: CourtSeat; me: string; over: boolean }) {
+  if (seat.vote) return <span className="pill">проголосовал(а)</span>
+  if (over) return <span className="pill">не голосовал(а)</span>
+  if (seat.member === me) return <span className="pill warn">до {formatDateTime(seat.until)}</span>
+  return <span className="pill">ещё нет</span>
 }
 
 // Голоса по вариантам: «2 — изменить на „Нет“, 1 — оставить „Да“»; голосов нет — «нет»
