@@ -125,7 +125,8 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await host.waitIn(MAIN, 'Итоги')
     for (const text of [
       'Аня',
-      '+600 ₽ по 2 пари',
+      '+600 ₽',
+      'по 2 пари',
       'Дойдём до маяка за день',
       'Пари · исход: Не сбылось',
       '−300 ₽',
@@ -168,7 +169,8 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await host.shot('123-istoriya-moi')
 
     // Из «Истории» — тот же экран пари; «Назад» — снова «История»
-    await host.press('Дойдём до маяка за день')
+    // Строка начинается с «Пари · исход» — нажать ту, где это условие
+    await host.eval(`[...document.querySelectorAll('.history-row')].find((r) => r.innerText.includes('Дойдём до маяка за день')).click()`)
     await host.waitText('Утверждено согласием сторон, окончательно')
     await host.press('← Назад')
     await host.waitIn(MAIN, 'Прошедшие события, пари, лоты и выборы')
