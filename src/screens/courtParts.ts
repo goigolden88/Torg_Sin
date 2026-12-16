@@ -2,9 +2,9 @@
 // чтобы кнопки решали те же проверки, что у сервера (checkAppeal, checkJoin, checkCourtVote,
 // checkReplace), на часах сервера; и «вы в суде» — член суда, который ещё не голосовал. Считают
 // правила, здесь — только перенос полей ответа. Без разметки: её — CourtBlock
-import { appealBlock, type CourtCase, type CourtRoom } from '../rules/appeal'
+import { appealBlock, SAME_CHANGE, type CourtCase, type CourtRoom } from '../rules/appeal'
 import type { EventState } from '../rules/event'
-import type { AppealView, CourtView, EventView, LotView, OfferView, TimesView } from '../rules/protocol'
+import type { AppealView, CourtVerdict, CourtView, EventView, LotView, OfferView, TimesView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 
 type WithCourt = { appeal?: AppealView | null; court?: CourtView | null } | null
@@ -71,6 +71,29 @@ export function courtCaseOf(target: string, out: WithCourt, hostId: string, time
     hostId,
     acts,
   }
+}
+
+// Голоса члена суда — в порядке исходов спора (#194): changes — исходы события, стороны пари («сбылось»,
+// «не сбылось»), «передано» / «не передано» у лота; check — проверка голоса правилами (checkCourtVote).
+// «Оставить» встаёт на место утверждённого исхода — того, на который правила не дают «изменить»
+// (SAME_CHANGE); «отменить — вернуть ставки» — последним. Чего правила не разрешают — нет
+export function courtVoteOrder(changes: readonly CourtVerdict[], check: (v: CourtVerdict) => string | null): CourtVerdict[] {
+  const keep: CourtVerdict = { verdict: 'keep' }
+  const mayKeep = check(keep) === null
+  let kept = false
+  const out: CourtVerdict[] = []
+  for (const v of changes) {
+    const error = check(v)
+    if (error === null) out.push(v)
+    else if (error === SAME_CHANGE && mayKeep && !kept) {
+      out.push(keep)
+      kept = true
+    }
+  }
+  if (mayKeep && !kept) out.unshift(keep) // утверждённого среди changes нет — «оставить» первым, как раньше
+  const cancel: CourtVerdict = { verdict: 'cancel' }
+  if (check(cancel) === null) out.push(cancel)
+  return out
 }
 
 // Ведущий и участники комнаты для кандидатов в суд. Мига входа сайту не приходит: на «сейчас» впущены

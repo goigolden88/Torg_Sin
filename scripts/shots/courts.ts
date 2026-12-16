@@ -262,6 +262,56 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     if (await v.eval<boolean>(`!!document.querySelector('section[aria-label="Итог пари"]')`)) throw new Error('У отменённого судом пари остался итог')
     await check(v, 'Пари: отменено судом')
     await v.shot('90-pari-otmeneno-sudom')
+
+    // Голоса — в порядке исходов спора (#194): утверждено «Нет» / «Не сбылось» — «оставить» на месте своего
+    // исхода, вторым. Событие: Боря — «Да», Вера — «Нет», Вера предложила «Нет», сутки без возражений —
+    // Боря подаёт апелляцию; пари: гарант Гена решил «прав соперник», Боря подаёт апелляцию
+    const nextAt = Date.now() + shift + 3000
+    const { event: noEvent } = await api<{ event: { id: string } }>(server, `${rooms}/events`, vera.key, {
+      condition: 'На привале увидим лося',
+      check: 'Фото в общем чате',
+      closesAt: nextAt,
+      expectedAt: nextAt + HOUR,
+    })
+    await api(server, `${rooms}/events/${noEvent.id}/bets`, borya.key, { outcome: '1', amount: 10000 })
+    await api(server, `${rooms}/events/${noEvent.id}/bets`, vera.key, { outcome: '2', amount: 10000 })
+    const { offer: noOffer } = await api<{ offer: { id: string } }>(server, `${rooms}/offers`, borya.key, {
+      condition: 'Костёр разожжём с одной спички',
+      check: 'Видео у Гены',
+      odds: { a: 1, b: 1 },
+      amount: 10000,
+      to: vera.memberId,
+      guarantor: person('Гена').memberId,
+      closesAt: nextAt,
+      expectedAt: nextAt + HOUR,
+    })
+    await api(server, `${rooms}/offers/${noOffer.id}/accept`, vera.key, {})
+    shift += 2 * HOUR
+    await api(server, `${rooms}/events/${noEvent.id}/propose`, vera.key, { outcome: '2' })
+    await api(server, `${rooms}/offers/${noOffer.id}/mark`, borya.key, { winner: 'author' })
+    await api(server, `${rooms}/offers/${noOffer.id}/mark`, vera.key, { winner: 'taker' })
+    await api(server, `${rooms}/offers/${noOffer.id}/decide`, person('Гена').key, { winner: 'taker' })
+    shift += 25 * HOUR
+    await api(server, `${rooms}/events/${noEvent.id}/appeal`, borya.key, { reason: 'Лось был — на фото Димы' })
+    await api(server, `${rooms}/offers/${noOffer.id}/appeal`, borya.key, { reason: 'Спичка была одна — видно на видео' })
+    const now2 = await state()
+    const noPool = now2.events.find((e) => e.id === noEvent.id)?.outcome?.court
+    const noBet = now2.offers.find((o) => o.id === noOffer.id)?.outcome?.court
+    if (!noPool || !noBet) throw new Error('Суд при утверждённом «Нет»: ' + JSON.stringify({ noPool, noBet }))
+    const poolJuror = deviceOf(byId(noPool.seats.find((s) => s.member && byId(s.member).device)?.member as string))
+    await poolJuror.goto(`${SITE}#/room/${room.roomId}/event/${noEvent.id}`)
+    await poolJuror.waitText('Вы в суде: голос до')
+    const noVotes = await poolJuror.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
+    if (noVotes.join('|') !== 'Было „Да“|Было „Нет“|Отменить — вернуть ставки') throw new Error('Голоса суда по событию при «Нет»: ' + noVotes.join(', '))
+    await check(poolJuror, 'Событие: член суда при «Нет»')
+    await poolJuror.shot('91-chlen-suda-utverzhdeno-net')
+    const betJuror = deviceOf(byId(noBet.seats.find((s) => s.member && byId(s.member).device)?.member as string))
+    await betJuror.goto(`${SITE}#/room/${room.roomId}/offer/${noOffer.id}`)
+    await betJuror.waitText('Вы в суде: голос до')
+    const notVotes = await betJuror.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
+    if (notVotes.join('|') !== 'Сбылось|Не сбылось|Отменить — вернуть ставки') throw new Error('Голоса суда по пари при «Не сбылось»: ' + notVotes.join(', '))
+    await check(betJuror, 'Пари: член суда при «Не сбылось»')
+    await betJuror.shot('92-pari-chlen-suda-ne-sbylos')
   } finally {
     await server.close()
   }
