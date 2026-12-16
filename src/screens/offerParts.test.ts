@@ -9,8 +9,11 @@ import {
   bidAskText,
   bidIsLarge,
   latestEndLine,
+  moreTermsLine,
   nextBid,
+  offerSidesOf,
   offerState,
+  offerSteps,
   outbid,
   promiseLine,
   promiseOf,
@@ -86,6 +89,105 @@ function auction(bidding: Partial<BiddingView> = {}, extra: Partial<OfferView> =
 }
 
 const bid = (id: string, by: string, amount: number, at = T0 + MINUTE) => ({ id, at, by, amount })
+
+// Обычное пари: Боря ставит 300 ₽ на «сбудется», кэф 3 к 1 — соперник 100 ₽; кому — to
+function simple(extra: Partial<OfferView> = {}): OfferView {
+  return {
+    id: 'O2',
+    at: T0,
+    authorId: 'B',
+    condition: 'Подтянусь 20 раз',
+    check: 'Видео в чат',
+    side: 'yes',
+    odds: { a: 3, b: 1 },
+    amount: 30000,
+    takerAmount: 10000,
+    to: null,
+    closesAt: END,
+    expectedAt: END + HOUR,
+    guarantorId: 'A',
+    counterTo: null,
+    subjectId: null,
+    guarantorRule: true,
+    status: 'open',
+    accepted: null,
+    withdrawnAt: null,
+    closedBy: null,
+    outcome: null,
+    ...extra,
+  }
+}
+
+describe('полоса шагов пари', () => {
+  it('открытое — «Приём», у торга — «Торг»', () => {
+    expect(offerSteps('open', null, false)).toEqual({ steps: ['Приём', 'Исход', 'Окончательно'], current: 0, done: false })
+    expect(offerSteps('open', null, true)?.steps[0]).toBe('Торг')
+  })
+
+  it('принятое — «Исход» до окончательного; окончательно и отменено судом — всё пройдено', () => {
+    expect(offerSteps('accepted', 'marking', false)).toMatchObject({ current: 1, done: false })
+    expect(offerSteps('accepted', 'court', false)).toMatchObject({ current: 1, done: false })
+    expect(offerSteps('accepted', 'approved', false)).toMatchObject({ current: 1, done: false })
+    expect(offerSteps('accepted', 'final', false)).toMatchObject({ current: 2, done: true })
+    expect(offerSteps('accepted', 'cancelled', false)).toMatchObject({ current: 2, done: true })
+  })
+
+  it('не состоялось — полосы нет', () => {
+    for (const s of ['expired', 'withdrawn', 'countered', 'failed'] as const) expect(offerSteps(s, null, false)).toBeNull()
+  })
+})
+
+describe('«Ещё условия» одной строкой', () => {
+  const at = Date.UTC(2026, 11, 16, 9, 0)
+  it('кэф, сроки, гарант', () => {
+    expect(moreTermsLine({ odds: '3 к 1', start: null, closesAt: at, expectedAt: at + 24 * HOUR, guarantor: 'гарант Вера', subject: null }, 'UTC')).toBe(
+      'кэф 3 к 1 · приём до 16.12.2026, 09:00 · исход к 17.12.2026, 09:00 · гарант Вера',
+    )
+  })
+
+  it('торг — старт и конец торга; предмет спора; сроки не разобрались — прочерк', () => {
+    expect(moreTermsLine({ odds: null, start: '1 000 ₽', closesAt: null, expectedAt: null, guarantor: 'без гаранта', subject: 'Боря' }, 'UTC')).toBe(
+      'торг от 1 000 ₽ · конец торга — · исход к — · без гаранта · о ком — Боря',
+    )
+  })
+})
+
+describe('стороны пари крупно', () => {
+  it('открытое: автору — «выиграете» на сумму соперника; кому — «открытое — любой»', () => {
+    const v = offerSidesOf(room('B'), simple(), T0, false)
+    expect(v.rows.map((r) => [r.label, plain(r.sum), r.mine])).toEqual([
+      ['Боря (вы) — за „сбудется“', '300 ₽', true],
+      ['открытое — любой — за „не сбудется“', '100 ₽', false],
+    ])
+    expect(plain(v.win)).toBe('выиграете — +100 ₽')
+  })
+
+  it('адресату, который может принять, — «выиграете» на сумму автора; постороннему — нет', () => {
+    expect(plain(offerSidesOf(room('V'), simple({ to: 'V' }), T0, true).win)).toBe('выиграете — +300 ₽')
+    expect(offerSidesOf(room('V'), simple({ to: 'V' }), T0, true).rows[1].label).toBe('Вера (вы) — за „не сбудется“')
+    expect(offerSidesOf(room('G'), simple({ to: 'V' }), T0, false).win).toBeNull()
+  })
+
+  it('принятое — соперник и когда принял; «выиграете» — принявшему', () => {
+    const v = offerSidesOf(room('V'), simple({ accepted: { by: 'V', at: Date.UTC(2026, 0, 2, 3, 4) } }), T0, false)
+    expect(v.rows[1].label).toMatch(/^Вера \(вы\) — за „не сбудется“, принято /)
+    expect(v.rows[1].mine).toBe(true)
+    expect(plain(v.win)).toBe('выиграете — +300 ₽')
+  })
+
+  it('торг: лучшее встречное; без встречных — старт', () => {
+    const v = offerSidesOf(room('A'), auction({ bids: [bid('b1', 'V', 400000)] }), T0, false)
+    expect([v.rows[1].label, plain(v.rows[1].sum)]).toEqual(['Вера — лучшее встречное, за „не сбудется“', '4 000 ₽'])
+    expect(offerSidesOf(room('A'), auction(), T0, false).rows[1].label).toBe('торг — старт, за „не сбудется“')
+    // Конец торга между опросами: лучшее принято само
+    expect(offerSidesOf(room('A'), auction({ bids: [bid('b1', 'V', 400000)] }), END, false).rows[1].label).toMatch(/^Вера — за „не сбудется“, торг закончен /)
+  })
+
+  it('на обещание — без сумм и «выиграете»', () => {
+    const v = offerSidesOf(room('B'), simple({ promise: { author: 'везу шашлык', taker: 'мою машину' } }), T0, false)
+    expect([v.rows[0].sum, v.rows[1].sum, v.win]).toEqual([null, null, null])
+  })
+})
 
 describe('кэф торга из сумм', () => {
   it('меньшая сторона — 1; до 10 — с одним знаком, дальше — целым; ровно — без дроби', () => {

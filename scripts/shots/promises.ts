@@ -84,12 +84,14 @@ export async function promises(cdp: Cdp, size: Size, startServer: ServerModule['
     // Форма: «На кону — Сумма» (как было) → «Обещание»: кэфа, суммы и «Как примут» нет
     await host.goto(roomHref)
     await host.press('+ Спор')
-    await host.press('Предложить пари')
+    await host.press('Пари')
     await host.waitText('На кону')
     await host.waitText('Ваша сумма, ₽')
     await host.shot('211-forma-summa-do')
     await host.press('Обещание')
     await host.waitText('Если проиграю, я…')
+    await host.press('Ещё условия') // кэф и «Как примут» — под «Ещё условия» (#172): и там их нет
+    await host.waitText('О ком спор')
     for (const gone of ['Кэф «a к b»', 'Ваша сумма', 'Как примут'])
       if (await visible(host, gone)) throw new Error(`Форма на обещание: видно «${gone}»`)
     if (await host.eval<boolean>(`document.body.innerText.includes('Торг до …')`)) throw new Error('Форма на обещание: видно «Торг до …»')
@@ -139,6 +141,7 @@ export async function promises(cdp: Cdp, size: Size, startServer: ServerModule['
     await boryaPhone.press('Закрыть')
 
     // «Принять» — с подтверждением своего обещания
+    await boryaPhone.waitCount('.offer-ticket-pair > button:first-child:not(:disabled)', 1) // «Принять» внизу (#172) открыт
     await boryaPhone.press('Принять')
     await boryaPhone.waitIn('.modal', 'Принять пари и обещать: «везёт шашлык»?')
     await boryaPhone.waitIn('.modal', 'Проиграете — вы: везёт шашлык. Проиграет Аня — мою машину. Денег на кону нет.')

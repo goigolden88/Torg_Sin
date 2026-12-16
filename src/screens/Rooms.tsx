@@ -24,10 +24,8 @@ import { JoinRoom } from './JoinRoom'
 import { lotHref } from './lotParts'
 import { LotScreen } from './LotScreen'
 import { closedLast, roomClosed } from './memberParts'
-import { NewChoice } from './NewChoice'
-import { NewEvent } from './NewEvent'
-import { NewLot } from './NewLot'
-import { NewOffer } from './NewOffer'
+import type { DisputeKind } from './disputeParts'
+import { NewDispute } from './NewDispute'
 import { offerHref } from './offerParts'
 import { OfferScreen } from './OfferScreen'
 import { PasteLink } from './PasteLink'
@@ -45,14 +43,12 @@ export type RoomsView =
   | { kind: 'new' }
   | { kind: 'paste' } // «Вставить ссылку» из меню (#167)
   | { kind: 'room'; id: string; tab?: 'members' } // комната: лента; tab — вкладка «Участники» (#169)
-  | { kind: 'new-event'; id: string } // новое событие в комнате id
+  // «Новый спор» в комнате id (#172): dispute — вид в переключателе; repeat — «Повторить» торг (Р-37)
+  | { kind: 'new-dispute'; id: string; dispute: DisputeKind; repeat?: string }
   | { kind: 'event'; id: string; event: string; side?: string } // событие комнаты id; side — исход с карточки ленты
-  | { kind: 'new-offer'; id: string; repeat?: string } // предложить пари в комнате id; repeat — «Повторить» торг (Р-37)
   | { kind: 'offer'; id: string; offer: string } // пари комнаты id
-  | { kind: 'new-lot'; id: string } // выставить лот в комнате id (Р-38)
-  | { kind: 'lot'; id: string; lot: string } // лот комнаты id
-  | { kind: 'new-choice'; id: string } // начать выбор в комнате id (Р-39)
-  | { kind: 'choice'; id: string; choice: string } // выбор комнаты id
+  | { kind: 'lot'; id: string; lot: string } // лот комнаты id (Р-38)
+  | { kind: 'choice'; id: string; choice: string } // выбор комнаты id (Р-39)
   | { kind: 'settle'; id: string } // «Расчёт» комнаты id
   | { kind: 'history'; id: string } // «История» комнаты id
   | { kind: 'join'; link: InviteLink } // по ссылке-приглашению
@@ -69,13 +65,10 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
 
   const wide =
     view.kind === 'event' ||
-    view.kind === 'new-event' ||
     view.kind === 'offer' ||
-    view.kind === 'new-offer' ||
     view.kind === 'lot' ||
-    view.kind === 'new-lot' ||
     view.kind === 'choice' ||
-    view.kind === 'new-choice' ||
+    view.kind === 'new-dispute' ||
     view.kind === 'settle' ||
     view.kind === 'history'
   const inRoom = view.kind === 'room' || wide
@@ -162,26 +155,26 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
               <Split room={open} current={eventHref(open.id, view.event)}>
                 <EventScreen key={open.id + '/' + view.event + '/' + (view.side ?? '')} room={open} eventId={view.event} side={view.side} onUpdate={upsert} />
               </Split>
-            ) : view.kind === 'new-event' ? (
-              <NewEvent key={open.id} room={open} onUpdate={upsert} />
+            ) : view.kind === 'new-dispute' ? (
+              <NewDispute
+                key={open.id + '/' + view.dispute + '/' + (view.repeat ?? '')}
+                room={open}
+                dispute={view.dispute}
+                repeat={view.repeat}
+                onUpdate={upsert}
+              />
             ) : view.kind === 'offer' ? (
               <Split room={open} current={offerHref(open.id, view.offer)}>
                 <OfferScreen key={open.id + '/' + view.offer} room={open} offerId={view.offer} onUpdate={upsert} />
               </Split>
-            ) : view.kind === 'new-offer' ? (
-              <NewOffer key={open.id + '/' + (view.repeat ?? '')} room={open} repeat={view.repeat} onUpdate={upsert} />
             ) : view.kind === 'lot' ? (
               <Split room={open} current={lotHref(open.id, view.lot)}>
                 <LotScreen key={open.id + '/' + view.lot} room={open} lotId={view.lot} onUpdate={upsert} />
               </Split>
-            ) : view.kind === 'new-lot' ? (
-              <NewLot key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'choice' ? (
               <Split room={open} current={choiceHref(open.id, view.choice)}>
                 <ChoiceScreen key={open.id + '/' + view.choice} room={open} choiceId={view.choice} onUpdate={upsert} />
               </Split>
-            ) : view.kind === 'new-choice' ? (
-              <NewChoice key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'settle' ? (
               <SettleScreen key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'history' ? (

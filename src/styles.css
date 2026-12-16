@@ -1138,11 +1138,13 @@ h3 {
   margin: 0;
 }
 
-/* Условия пари: на телефоне — подпись над значением, от 600 px — в строку */
+/* Условия пари блоком (#172): на телефоне — подпись над значением, от 600 px — в строку */
 .offer-facts {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -2574,8 +2576,7 @@ h3 {
 
 .room-tab:focus-visible,
 .feed-chip:focus-visible,
-.feed-open:focus-visible,
-.kind-link:focus-visible {
+.feed-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -2786,31 +2787,201 @@ h3 {
   color: var(--text);
 }
 
-/* «Новый спор»: выбор вида — ссылками на нынешние формы */
-.kind-list {
-  list-style: none;
-  margin: 0 0 0.75rem;
-  padding: 0;
+/* «Новый спор» (#172): шапка — название и «Закрыть», под ними переключатель видов (.seg) и строка о виде */
+.dispute-head {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  margin-bottom: 1rem;
 }
 
-.kind-link {
+.dispute-head-row {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dispute-head h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.dispute-close {
+  display: inline-flex;
+  align-items: center;
   min-height: var(--tap);
-  padding: 0.6rem 0.75rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.dispute-kinds,
+.dispute-about {
+  margin: 0;
+}
+
+/* «Ещё условия» пари: свёрнуто — строка с текущими значениями и знаком «▾», раскрыто — поля под ней */
+.more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0.6rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: var(--surface-2);
   color: var(--text);
-  text-decoration: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.kind-name {
+.more-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.more-toggle-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.more-toggle-text .hint {
+  font-size: 0.85rem;
+}
+
+.more-toggle-mark {
+  flex: none;
+  color: var(--muted);
+}
+
+.more-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Сводка и «Предложить пари» — снизу формы; на телефоне и планшете прижаты к низу экрана */
+.form-ticket {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0 calc(0.5rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.form-ticket > *,
+.form-ticket .row {
+  margin: 0;
+}
+
+/* Полоса шагов пари (#172): пройденные — цветом «да», текущий — цветом главной кнопки; строка переносится */
+.steps {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.steps li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.9rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.steps li.done {
+  background: var(--yes-soft);
+  color: var(--yes);
+}
+
+.steps li[aria-current='step'] {
+  background: var(--button);
+  color: var(--button-text);
+}
+
+/* Стороны пари крупно (#172): имя и сторона слева, сумма справа; своя строка — акцентом; под ними —
+   основание (кэф, банк) и «выиграете — +N» */
+.offer-sides {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.offer-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.offer-side-who {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.offer-side.mine .offer-side-who {
   font-weight: 700;
+}
+
+.offer-side-sum {
+  font-size: clamp(1.25rem, 5vw, 1.6rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.offer-sides-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.offer-win {
+  color: var(--yes);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ответ на входящее пари: «Принять N» и «Встречное» поровну в строку, «Не сейчас» — под ними */
+.offer-ticket-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.offer-ticket-pair .button {
+  padding: 0 0.5rem;
+}
+
+.button.offer-later {
+  background: none;
+  border-color: transparent;
 }
 
 /* «Лента + открытое»: ленты рядом со спором до 1024 px нет */

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { parseDeviceLink, parseInviteLink } from './rules/link'
 import type { SavedRoom } from './store/db'
+import { newDisputeRoute } from './screens/disputeParts'
 import { ErrorBoundary } from './screens/ErrorBoundary'
 import { Menu, type MenuPlace } from './screens/Menu'
 import { openRoomId, Rooms, type RoomsView } from './screens/Rooms'
@@ -19,10 +20,10 @@ const BAD_DEVICE = 'Ссылка для другого устройства не
 // Хеш-роутинг: GitHub Pages отдаёт один index.html на любой адрес.
 // #/ — список, #/new — создать комнату, #/paste — «Вставить ссылку», #/room/<номер> — открытая комната (лента),
 // #/room/<номер>/members — её вкладка «Участники», #/settings;
-// #/room/<номер>/event/new — новое событие, #/room/<номер>/event/<номер события> — событие;
-// #/room/<номер>/offer/new — предложить пари, #/room/<номер>/offer/<номер пари> — пари;
-// #/room/<номер>/lot/new — выставить лот, #/room/<номер>/lot/<номер лота> — лот;
-// #/room/<номер>/choice/new — начать выбор, #/room/<номер>/choice/<номер выбора> — выбор;
+// #/room/<номер>/new — «Новый спор» (вид — переключателем; старые …/event/new, …/offer/new, …/lot/new,
+// …/choice/new открывают его с нужным видом);
+// #/room/<номер>/event/<номер события> — событие, #/room/<номер>/offer/<номер пари> — пари,
+// #/room/<номер>/lot/<номер лота> — лот, #/room/<номер>/choice/<номер выбора> — выбор;
 // #/room/<номер>/settle — «Расчёт»; #/room/<номер>/history — «История»; #/join/<номер>/<токен>[?server=…] — ссылка-приглашение, #/device/<номер>/<токен>[?server=…] —
 // ссылка для другого устройства (src/rules/link.ts)
 function routeFromHash(): Route {
@@ -49,35 +50,26 @@ function routeFromHash(): Route {
   // #/room/<номер>/history — «История»: прошедшие события и пари, итоги участников
   const history = /^#\/room\/([^/?]+)\/history$/.exec(hash)
   if (history) return { tab: 'rooms', view: { kind: 'history', id: decodeURIComponent(history[1]) } }
-  // #/room/<номер>/event/new — новое событие, #/room/<номер>/event/<номер события> — событие;
+  // «Новый спор» (#172): #/room/<номер>/new и старые адреса видов …/event|offer|lot|choice/new[?repeat=…] —
+  // одна форма, вид — по адресу (disputeParts)
+  const fresh = newDisputeRoute(hash)
+  if (fresh) return { tab: 'rooms', view: { kind: 'new-dispute', ...fresh } }
+  // #/room/<номер>/event/<номер события> — событие;
   // ?side=<исход> — «Да / Нет» с карточки ленты (#169): в ставке выбран этот исход
   const event = /^#\/room\/([^/?]+)\/event\/([^/?]+)(?:\?side=([^/?&]+))?$/.exec(hash)
   if (event) {
     const id = decodeURIComponent(event[1])
-    if (event[2] === 'new') return { tab: 'rooms', view: { kind: 'new-event', id } }
     return { tab: 'rooms', view: { kind: 'event', id, event: decodeURIComponent(event[2]), ...(event[3] && { side: decodeURIComponent(event[3]) }) } }
   }
-  // #/room/<номер>/offer/new?repeat=<номер пари> — «Повторить» не состоявшийся торг (Р-37): форма с его условиями
-  const repeat = /^#\/room\/([^/?]+)\/offer\/new\?repeat=([^/?&]+)$/.exec(hash)
-  if (repeat) return { tab: 'rooms', view: { kind: 'new-offer', id: decodeURIComponent(repeat[1]), repeat: decodeURIComponent(repeat[2]) } }
-  // #/room/<номер>/offer/new — предложить пари, #/room/<номер>/offer/<номер пари> — пари
-  const offer =/^#\/room\/([^/?]+)\/offer\/([^/?]+)$/.exec(hash)
-  if (offer) {
-    const id = decodeURIComponent(offer[1])
-    return { tab: 'rooms', view: offer[2] === 'new' ? { kind: 'new-offer', id } : { kind: 'offer', id, offer: decodeURIComponent(offer[2]) } }
-  }
-  // #/room/<номер>/lot/new — «Новый лот», #/room/<номер>/lot/<номер лота> — лот (Р-38)
+  // #/room/<номер>/offer/<номер пари> — пари
+  const offer = /^#\/room\/([^/?]+)\/offer\/([^/?]+)$/.exec(hash)
+  if (offer) return { tab: 'rooms', view: { kind: 'offer', id: decodeURIComponent(offer[1]), offer: decodeURIComponent(offer[2]) } }
+  // #/room/<номер>/lot/<номер лота> — лот (Р-38)
   const lot = /^#\/room\/([^/?]+)\/lot\/([^/?]+)$/.exec(hash)
-  if (lot) {
-    const id = decodeURIComponent(lot[1])
-    return { tab: 'rooms', view: lot[2] === 'new' ? { kind: 'new-lot', id } : { kind: 'lot', id, lot: decodeURIComponent(lot[2]) } }
-  }
-  // #/room/<номер>/choice/new — «Новый выбор», #/room/<номер>/choice/<номер выбора> — выбор (Р-39)
+  if (lot) return { tab: 'rooms', view: { kind: 'lot', id: decodeURIComponent(lot[1]), lot: decodeURIComponent(lot[2]) } }
+  // #/room/<номер>/choice/<номер выбора> — выбор (Р-39)
   const choice = /^#\/room\/([^/?]+)\/choice\/([^/?]+)$/.exec(hash)
-  if (choice) {
-    const id = decodeURIComponent(choice[1])
-    return { tab: 'rooms', view: choice[2] === 'new' ? { kind: 'new-choice', id } : { kind: 'choice', id, choice: decodeURIComponent(choice[2]) } }
-  }
+  if (choice) return { tab: 'rooms', view: { kind: 'choice', id: decodeURIComponent(choice[1]), choice: decodeURIComponent(choice[2]) } }
   return { tab: 'rooms', view: { kind: 'list' } }
 }
 

@@ -87,6 +87,7 @@ export async function subjects(cdp: Cdp, size: Size, startServer: ServerModule['
 
     // «Предложить пари»: о ком спор — Боря сам; сторона — только «сбудется»
     await boryaPhone.goto(`${SITE}#/room/${room.roomId}/offer/new`)
+    await boryaPhone.press('Ещё условия') // «О ком спор» — под «Ещё условия» (#172)
     await boryaPhone.waitText('О ком спор')
     await boryaPhone.fill('Условие', 'Боря пробежит полумарафон до весны')
     await boryaPhone.fill('Как проверяем', 'Скрин из приложения с забегом')
@@ -119,7 +120,7 @@ export async function subjects(cdp: Cdp, size: Size, startServer: ServerModule['
     await anya.goto(offerHref(aboutAnya.offer.id))
     await anya.waitText('Вы — предмет спора: принять можно, только если автор — за «не сбудется».')
     const visible = await anya.eval<string[]>(`[...document.querySelectorAll('button')].filter((b) => b.offsetParent !== null).map((b) => b.innerText.trim())`)
-    if (visible.includes('Принять') || visible.includes('Встречное')) throw new Error('Предмету спора видны «Принять» или «Встречное»: ' + visible.join(', '))
+    if (visible.some((b) => b.startsWith('Принять')) || visible.includes('Встречное')) throw new Error('Предмету спора видны «Принять» или «Встречное»: ' + visible.join(', '))
     await anya.shot('96-predmet-ne-prinimaet')
 
     // Пари о Ане: Вера за «сбудется», Боря принял, гарант Гена отказался — Ани среди кандидатов нет

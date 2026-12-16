@@ -5,8 +5,9 @@
 // три строки (choiceHowLines). «Начать» — окно подтверждения; повтор той же формы — тот же номер запроса:
 // двойное нажатие и повтор после «нет связи» дают один выбор (Р-13). Отказ сервера — текстом под формой,
 // введённое остаётся. Проверка до отправки — правила (checkChoiceInput, checkChoiceTimes на часах сервера).
-// Enter отправляет, Esc — в комнату (из окна — закрывает окно)
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+// Enter отправляет, Esc — в комнату (из окна — закрывает окно). Шапка — «Новый спор» с переключателем видов
+// (head, NewDispute, #172)
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createChoice } from '../api'
 import { checkChoiceInput, checkChoiceTimes, MAX_CHOICE_OPTION, MAX_CHOICE_OPTIONS, NEED_CHOICE_TIMES, type ChoiceInput } from '../rules/choice'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
@@ -14,7 +15,7 @@ import { MAX_EVENT_TEXT } from '../rules/event'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import type { SavedRoom } from '../store/db'
-import { BackLink, useEscape } from './BackLink'
+import { useEscape } from './BackLink'
 import { choiceHowLines, choiceHref, choiceLatestLine, choiceRoomOf } from './choiceParts'
 import { nameOf } from './eventParts'
 import { serverTime, useRoom } from './useRoom'
@@ -22,7 +23,7 @@ import { serverTime, useRoom } from './useRoom'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
-export function NewChoice({ room, onUpdate }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void }) {
+export function NewChoice({ room, head, onUpdate }: { room: SavedRoom; head: ReactNode; onUpdate: (room: SavedRoom) => void }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const [question, setQuestion] = useState('')
   const [options, setOptions] = useState<string[]>(['', ''])
@@ -103,8 +104,7 @@ export function NewChoice({ room, onUpdate }: { room: SavedRoom; onUpdate: (room
 
   return (
     <div className="card event-form choice-form">
-      <BackLink href={back} />
-      <h2>Новый выбор</h2>
+      {head}
       <p className="hint">Компания решает, куда поехать или что купить: каждый вкладывает в свой вариант, побеждает большая сумма.</p>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}
