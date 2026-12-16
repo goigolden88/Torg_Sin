@@ -4,6 +4,11 @@
 // окна, строки и кнопки — не ниже 44 px, прокрутки вбок нет; на телефоне — и на 320 и 360 px
 import { Device, fits, SITE, type Cdp, type Size } from './common.ts'
 import { busy, withRooms } from './summary.ts'
+import { CHANGES } from '../../src/screens/newsText.ts'
+
+// Последняя запись «Что нового» — из списка, а не числом в тексте: следующая запись не роняет части
+// settings и news
+export const LATEST = CHANGES[CHANGES.length - 1]
 
 const GROUPS = ['Внешний вид', 'Это устройство', 'Сервер', 'О приложении']
 const PARTS = '.set-row, .set-head, .set-label, .set-value, .seg-button, .more-toggle'
@@ -36,7 +41,7 @@ export async function settings(cdp: Cdp, size: Size) {
   const heads = await empty.eval<string[]>(`[...document.querySelectorAll('.set-head')].map((h) => h.innerText.trim())`)
   if (heads.join() !== GROUPS.join()) throw new Error(`Группы «Настроек»: ${heads.join(', ')}`)
   if (await empty.eval<boolean>(`document.body.innerText.includes('Сейчас: ')`)) throw new Error('«Сервер» не свёрнут: адрес виден сразу')
-  await empty.waitIn('.set-group:last-child', 'версия 1.0')
+  await empty.waitIn('.set-group:last-child', `версия ${LATEST.version}`)
   const links = await empty.eval<string[]>(`[...document.querySelectorAll('.set-group:last-child a')].map((a) => a.getAttribute('href'))`)
   if (links.join() !== '#/news,#/help') throw new Error(`«О приложении» ведёт: ${links.join(', ')}`)
   await measure(empty, '«Настройки»', PARTS, size)
