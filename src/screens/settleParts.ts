@@ -144,9 +144,9 @@ export function partyCards(settlement: SettlementView, me: string): PartyCard[] 
     else if (s.to === me) card('in', s.from).debt += s.amount
   }
   for (const t of settlement.transfers) {
-    if (t.status !== 'pending') continue
+    if (!inCard(t, me)) continue
     if (t.from === me) card('out', t.to).pending.push(t)
-    else if (t.to === me) card('in', t.from).pending.push(t)
+    else card('in', t.from).pending.push(t)
   }
   return [...cards.filter((c) => c.dir === 'out'), ...cards.filter((c) => c.dir === 'in')]
 }
@@ -196,6 +196,19 @@ export function transferButtons(t: TransferView, me: string, room: { currency: s
   if (checkAnswer(room, t, me) === null) out.push({ act: 'receive', label: 'Получил' }, { act: 'reject', label: 'Не получал' })
   if (checkRevoke(room, t, me) === null) out.push({ act: 'cancel', label: me === t.to ? 'Отменить отметку' : 'Отозвать' })
   return out
+}
+
+// Кнопки перевода в «Переводах» (#195) — журнал: перевод «ждёт подтверждения» между мной и другим стоит в
+// карточке «Кто кому» (partyCards) с теми же кнопками — здесь без них, действие одно и в одном месте; прочие —
+// по правам, как transferButtons (получателю у «получен» — «Отменить отметку», в карточках её нет)
+export function journalButtons(t: TransferView, me: string, room: { currency: string; members: readonly string[] }): TransferButton[] {
+  if (inCard(t, me)) return []
+  return transferButtons(t, me, room)
+}
+
+// Перевод стоит в карточке «Кто кому» у me — то же условие, что у partyCards
+function inCard(t: TransferView, me: string): boolean {
+  return t.status === 'pending' && (t.from === me || t.to === me)
 }
 
 // Обещания (Р-44): «Вы обещали» — где я проиграл, «Вам обещали» — где выиграл, по порядку пари; поля

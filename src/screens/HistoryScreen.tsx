@@ -13,12 +13,12 @@ import type { LogEntry } from '../rules/room'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
 import { choiceHref } from './choiceParts'
-import { eventHref, nameOf } from './eventParts'
+import { eventHref } from './eventParts'
 import { historyItems, myResultText, onlyMine, type HistoryItem } from './historyParts'
+import { Leaders } from './Leaders'
 import { lotHref } from './lotParts'
 import { lifeItems } from './memberParts'
 import { offerHref } from './offerParts'
-import { byTotal, portfolio } from './settleParts'
 import { useRoom, useServerNow } from './useRoom'
 
 export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void }) {
@@ -141,8 +141,8 @@ function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
   )
 }
 
-// «Итоги»: участники по убыванию итога (как «Таблица очков») — место, имя (свой — пометкой «вы»), итог с
-// основанием; свода нет — блока нет
+// «Итоги»: участники по убыванию итога — общий список с «Расчётом» (Leaders, #195): место, имя (свой —
+// пометкой «вы»), итог с основанием; свода нет — блока нет
 function Totals({ room }: { room: SavedRoom }) {
   const settlement = savedSettlement(room)
   if (!settlement) return null
@@ -150,24 +150,7 @@ function Totals({ room }: { room: SavedRoom }) {
     <section className="history-totals" aria-label="Итоги">
       <h3>Итоги</h3>
       <p className="hint">По окончательным событиям и пари</p>
-      <ol className="lead">
-        {byTotal(settlement.members).map((m, i) => {
-          const n = portfolio(m, room.currency).total
-          return (
-            <li key={m.memberId} className={'lead-row' + (m.memberId === room.memberId ? ' mine' : '')}>
-              <span className="lead-rank hint">{i + 1}</span>
-              <span className="lead-name">
-                {nameOf(room, m.memberId)}
-                {m.memberId === room.memberId && <span className="pill">вы</span>}
-              </span>
-              <span className="lead-total">
-                <strong className={n.tone}>{n.sum}</strong>
-                {n.basis && <span className="hint"> {n.basis}</span>}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
+      <Leaders room={room} settlement={settlement} />
     </section>
   )
 }

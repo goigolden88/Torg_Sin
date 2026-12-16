@@ -1,8 +1,9 @@
 // Экран «Расчёт» комнаты (этап 5, Р-07, Р-32; вид «портфель» — Р-50, #174): сверху свой итог крупно с
 // основанием, под ним «ждёт окончательности» и «в игре»; «Кто кому» — карточками по человеку (partyCards):
 // «Вы → Боря» с «Перевёл», «Вера → вам» с «Получил» или — на её «Перевёл» — «Получил» / «Не получал»; строка
-// режима «кто кому» (ведущему — «изменить», пока правила разрешают); переводы комнаты с состоянием и
-// кнопками по правам (checkAnswer, checkRevoke); участники по итогу (на телефоне — карточками).
+// режима «кто кому» (ведущему — «изменить», пока правила разрешают); переводы комнаты журналом с состоянием —
+// кнопки только тех действий, которых нет в карточках (#195: «Отменить отметку» у принятого); участники по
+// итогу — место, имя, итог с основанием (Leaders, как «Итоги» «Истории»), остальные числа свёрнуты «Подробно».
 // В комнате на очки — «Таблица очков»: участники по убыванию итога, без переводов и кнопок. Свод — из
 // ответа комнаты (useRoom, раз в 5 с); сервер без свода — «Расчёта на этом сервере пока нет». Каждое
 // действие — окном подтверждения с синхронным замком и номером запроса (Р-13); Enter отправляет, Esc
@@ -23,12 +24,14 @@ import { mayCallChat } from './memberParts'
 import { choiceDebtLine, choiceDebtsOf, choiceHref, type ChoiceDebt } from './choiceParts'
 import { nameOf } from './eventParts'
 import { Fold } from './Fold'
+import { Leaders } from './Leaders'
 import { lotDebtLine, lotDebts, lotHref, type LotDebt } from './lotParts'
 import {
   amountText,
   basisText,
   byTotal,
   isPoints,
+  journalButtons,
   MODE_ABOUT,
   MODE_LOCKED_NOTE,
   MODE_TITLE,
@@ -186,10 +189,10 @@ export function SettleScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (r
         </div>
       )}
 
-      {/* Таблица — под обеими колонками: пять столбцов в одной колонке переносили бы суммы */}
+      {/* Участники — под обеими колонками: пять столбцов «Подробно» в одной колонке переносили бы суммы */}
       {!empty && (
         <div className="settle-all">
-          <MembersTable room={room} settlement={s} points={points} />
+          <Members room={room} settlement={s} points={points} />
         </div>
       )}
 
@@ -414,8 +417,21 @@ function ModeLine({ settlement, change, online, onChange }: { settlement: Settle
   )
 }
 
-// Участники по итогу (#174; равные — по порядку входа): имя, итог, ждёт окончательности, в игре, баланс
-// после переводов (в очках — без баланса). На телефоне — карточками (.payouts), шире — таблицей
+// Участники по итогу (#174, #195; равные — по порядку входа): место, имя, итог с основанием — общим списком с
+// «Историей» (Leaders, макет Р-50); под ним свёрнуто «Подробно» — прежняя таблица: итог, ждёт окончательности,
+// в игре, баланс после переводов (в очках — без баланса); на телефоне — карточками (.payouts), шире — таблицей
+function Members({ room, settlement, points }: { room: SavedRoom; settlement: SettlementView; points: boolean }) {
+  return (
+    <section className="payouts-box" aria-label="Участники по итогу">
+      <h3>Участники по итогу</h3>
+      <Leaders room={room} settlement={settlement} />
+      <Fold title={points ? 'Подробно: ждёт, в игре' : 'Подробно: ждёт, в игре, баланс'}>
+        <MembersTable room={room} settlement={settlement} points={points} />
+      </Fold>
+    </section>
+  )
+}
+
 function MembersTable({ room, settlement, points }: { room: SavedRoom; settlement: SettlementView; points: boolean }) {
   const members = byTotal(settlement.members)
   const cell = (amount: string, basis: string) => (
@@ -426,8 +442,7 @@ function MembersTable({ room, settlement, points }: { room: SavedRoom; settlemen
   )
   const tone = (n: number) => (n > 0 ? 'win' : n < 0 ? 'loss' : '')
   return (
-    <section className="payouts-box" aria-label="Участники по итогу">
-      <h3>Участники по итогу</h3>
+    <>
       {!points && <p className="hint">Баланс — итог с переводами: плюс — участнику должны, минус — он должен.</p>}
       <table className="payouts settle-table">
         <thead>
@@ -460,11 +475,13 @@ function MembersTable({ room, settlement, points }: { room: SavedRoom; settlemen
           ))}
         </tbody>
       </table>
-    </section>
+    </>
   )
 }
 
-// Переводы комнаты по порядку заведения, новые сверху: кто, кому, сколько, состояние, когда; кнопки — по правам
+// Переводы комнаты — журнал по порядку заведения, новые сверху: кто, кому, сколько, состояние, когда. Кнопки
+// (#195) — только тех действий, которых нет в карточках «Кто кому» (journalButtons): ждущий ответа перевод
+// между вами — строкой без кнопок, у принятого получателю — «Отменить отметку»
 function Transfers({
   room,
   settlement,
@@ -486,7 +503,7 @@ function Transfers({
       ) : (
         <ul className="transfer-list">
           {list.map((t) => {
-            const buttons = transferButtons(t, room.memberId, { currency: room.currency, members: ids })
+            const buttons = journalButtons(t, room.memberId, { currency: room.currency, members: ids })
             return (
               <li key={t.id} className={'transfer ' + t.status}>
                 <span className="transfer-who">
