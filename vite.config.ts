@@ -1,10 +1,22 @@
-import { readFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { coinIcon, ICONS } from './scripts/icons.ts'
 
 const BASE = '/Torg_Sin/'
-const VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version
+
+// Строка «Сборка» в «Настройках» (#192): миг сборки (UTC, мс) и коммит — GITHUB_SHA в Actions,
+// иначе текущий коммит из git; нет git — пусто, на экране «локальная». На экран идут 7 знаков
+const BUILT_AT = Date.now()
+function commitHash(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA
+  try {
+    return execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return ''
+  }
+}
+const COMMIT = commitHash().slice(0, 7)
 
 // PNG-иконки рисуются при сборке (scripts/icons.ts) и в dev отдаются с сервера;
 // apple-touch-icon — ссылкой в <head> для iPhone
@@ -33,7 +45,7 @@ function coinIcons(): Plugin {
 
 export default defineConfig({
   base: BASE,
-  define: { __APP_VERSION__: JSON.stringify(VERSION) },
+  define: { __BUILD_TIME__: JSON.stringify(BUILT_AT), __BUILD_COMMIT__: JSON.stringify(COMMIT) },
   oxc: { jsx: { runtime: 'automatic' } },
   plugins: [
     coinIcons(),
