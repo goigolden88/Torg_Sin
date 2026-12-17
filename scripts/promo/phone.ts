@@ -10,6 +10,7 @@ import { sleep, TIMEOUT, type Cdp } from '../shots/common.ts'
 // Свой порт сайта: ролик можно снимать, пока идут снимки (у них 4173)
 export const PORT = 4174
 export const SITE = `http://localhost:${PORT}/Torg_Sin/`
+export const PUBLIC_SITE = 'https://goigolden88.github.io/Torg_Sin/' // адрес сайта для зрителя
 
 // Экран телефона: 390 × 844 точки, кадр — вдвое плотнее (780 × 1688 px)
 export const SCREEN = { width: 390, height: 844, scale: 2 }
@@ -37,6 +38,17 @@ const ON_NEW_DOCUMENT = `(() => {
   \`
   const add = () => document.head ? document.head.appendChild(style) : setTimeout(add, 0)
   add()
+  // Ссылка-приглашение в кадре — с адресом настоящего сайта, а не сайта съёмки (localhost); и кнопка
+  // «Поделиться», как на телефоне: у Chrome без окна её нет (окно «Поделиться» в кадр не попадает)
+  const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+  Object.defineProperty(HTMLInputElement.prototype, 'value', {
+    ...value,
+    set(v) {
+      const link = this.classList.contains('link') && typeof v === 'string'
+      value.set.call(this, link ? v.replace(/^https?:[/][/][^#]*/, '${PUBLIC_SITE}').replace(/[?]server=.*$/, '') : v)
+    },
+  })
+  if (!navigator.share) navigator.share = () => Promise.resolve()
   // Поля даты: у Chrome без русской локали (контейнер съёмки) они «12/18/2026, 01:00 PM» — на телефоне
   // друзей будет «18.12.2026, 13:00». Родной текст поля прячется, тот же срок рисуется фоном поля
   setInterval(() => {

@@ -1,7 +1,7 @@
 // Монтаж ролика (scripts/promo.ts — вход): картинки кадра (фон с рамкой телефона, плашки подписей,
 // заставки) рисует тот же Chrome из HTML — шрифт и цвета как у сайта, без drawtext; дубли собирает ffmpeg:
 // кадры записи → 30 кадров/с, экран телефона — в рамку на фоне, подписи — поверх с проявлением,
-// дубли — встык с коротким наплывом, в конце — дорожка тишины (музыку кладёт человек).
+// дубли — встык с коротким наплывом. Звук (музыка и голос) — sound.ts.
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import type { Take } from './phone.ts'
 export const FRAME = { width: 1080, height: 1920, fps: 30 }
 // Экран телефона в кадре (390 × 844 точки, увеличен в 1,836 раза) и скругление его углов
 const BOX = { x: 182, y: 336, width: 716, height: 1550, radius: 46 }
-const FADE = 0.3 // наплыв между дублями, с
+export const FADE = 0.3 // наплыв между дублями, с
 const COLORS = { night: '#11141c', deep: '#1b2233', gold: '#e3b341', light: '#fade8c', ink: '#0d1117', paper: '#ffffff' }
 const FONT = `Inter, Roboto, system-ui, sans-serif`
 
@@ -198,7 +198,18 @@ async function renderTake(painter: Painter, take: Take, dir: string, painted: Ma
   return out
 }
 
-// Все дубли → один ролик: встык с наплывом, затемнение в начале и в конце, дорожка тишины
+// Когда дубль начинается в готовом ролике, с: дубли идут встык с наплывом
+export function startsOf(takes: Take[]): number[] {
+  const starts: number[] = []
+  let at = 0
+  for (const take of takes) {
+    starts.push(at)
+    at += take.duration - FADE
+  }
+  return starts
+}
+
+// Все дубли → одна картинка без звука: встык с наплывом, затемнение в начале и в конце. Возвращает длину, с
 export async function edit(painter: Painter, takes: Take[], dir: string, out: string): Promise<number> {
   const painted = new Map<string, string>()
   const files: string[] = []
@@ -214,10 +225,8 @@ export async function edit(painter: Painter, takes: Take[], dir: string, out: st
   }
   filters.push(`[${last}]fade=t=in:st=0:d=0.25,fade=t=out:st=${(length - 0.5).toFixed(3)}:d=0.5,format=yuv420p[video]`)
   await run('ffmpeg', [
-    '-y', '-loglevel', 'error', ...inputs, '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-    '-filter_complex', filters.join(';'), '-map', '[video]', '-map', `${takes.length}:a`, '-t', length.toFixed(3),
-    '-r', String(FRAME.fps), '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out,
+    '-y', '-loglevel', 'error', ...inputs, '-filter_complex', filters.join(';'), '-map', '[video]', '-t', length.toFixed(3),
+    '-r', String(FRAME.fps), '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-an', out,
   ])
   return length
 }
