@@ -1,5 +1,5 @@
 // «Настройки» по группам (#175; макет — экран «Настройки»): «Внешний вид», «Это устройство», «Сервер»
-// (свёрнут), «О приложении» со строкой «Сборка» (#192). Без сервера: комната — выдуманная копия в хранилище устройства (summary.ts,
+// (свёрнут), «О приложении» — «Что нового», «Справка», «Сообщить об ошибке или идее» (#203) и «Сборка» (#192). Без сервера: комната — выдуманная копия в хранилище устройства (summary.ts,
 // withRooms). Замер (правила вёрстки, п. 11): надписи строк, подписей групп и кнопок не вылезают и не за краем
 // окна, строки и кнопки — не ниже 44 px, прокрутки вбок нет; на телефоне — и на 320 и 360 px
 import { Device, fits, SITE, type Cdp, type Size } from './common.ts'
@@ -43,7 +43,7 @@ export async function settings(cdp: Cdp, size: Size) {
   if (await empty.eval<boolean>(`document.body.innerText.includes('Сейчас: ')`)) throw new Error('«Сервер» не свёрнут: адрес виден сразу')
   await empty.waitIn('.set-group:last-child', `версия ${LATEST.version}`)
   const links = await empty.eval<string[]>(`[...document.querySelectorAll('.set-group:last-child a')].map((a) => a.getAttribute('href'))`)
-  if (links.join() !== '#/news,#/help') throw new Error(`«О приложении» ведёт: ${links.join(', ')}`)
+  if (links.join() !== '#/news,#/help,#/feedback') throw new Error(`«О приложении» ведёт: ${links.join(', ')}`)
   // «Сборка» (#192): «ДД.ММ ЧЧ:ММ · <7 знаков коммита>» или «· локальная»; точное значение — у каждой сборки своё
   const build = await empty.eval<string>(
     `[...document.querySelectorAll('.set-group:last-child .set-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim()).find((t) => t.startsWith('Сборка')) ?? ''`,

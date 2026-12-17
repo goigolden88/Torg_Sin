@@ -53,6 +53,7 @@ import { courts } from './shots/courts.ts'
 import { crash } from './shots/crash.ts'
 import { eventWidth } from './shots/event-width.ts'
 import { feed } from './shots/feed.ts'
+import { feedback } from './shots/feedback.ts'
 import { help } from './shots/help.ts'
 import { history } from './shots/history.ts'
 import { host } from './shots/host.ts'
@@ -333,6 +334,11 @@ const SCENARIOS: Scenario[] = [
     perSize: (c, size) => news(c.cdp, size),
   },
   {
+    name: 'feedback',
+    about: '«Сообщить об ошибке или идее»: из «Настроек» — форма и «Что приложится», отказ Воркера — текст на месте, отправлено одним отзывом при двойном касании, из «Справки» (F1–F4)',
+    perSize: (c, size) => feedback(c.cdp, size),
+  },
+  {
     name: 'layout',
     about: 'меню: на 390 px — шапка, выехало по ☰, закрытие, комната из меню; на 1280 и 1920 px — развёрнуто и свёрнуто (21–23)',
     once: async (c) => {
@@ -343,7 +349,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'points', about: 'комната в очках (36)', once: (c) => points(c.cdp, c.startServer) },
   {
     name: 'crash',
-    about: 'экран ошибки при испорченной копии комнаты (42)',
+    about: 'экран ошибки при испорченной копии комнаты, «Сообщить» — форма отзыва с текстом ошибки (42–43)',
     once: async (c) => {
       for (const size of SIZES) await crash(c.cdp, size)
     },
