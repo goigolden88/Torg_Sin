@@ -9,3 +9,5 @@ server/node/data.sqlite*
 # Снимки экранов для отчёта PR (npm run shots)
 /shots
 *.local
+# Рекламный ролик и его кадры (npm run promo)
+/promo
