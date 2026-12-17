@@ -6,6 +6,7 @@ import { parseDeviceLink, parseInviteLink } from './rules/link'
 import type { SavedRoom } from './store/db'
 import { newDisputeRoute } from './screens/disputeParts'
 import { ErrorBoundary } from './screens/ErrorBoundary'
+import { FeedbackScreen } from './screens/FeedbackForm'
 import { HelpScreen } from './screens/HelpScreen'
 import { Menu, type MenuPlace } from './screens/Menu'
 import { NewsScreen } from './screens/NewsScreen'
@@ -15,7 +16,12 @@ import { useNews } from './screens/useNews'
 import { useSavedRooms } from './screens/useSavedRooms'
 import { getNavCollapsed, setNavCollapsed } from './settings'
 
-type Route = { tab: 'settings' } | { tab: 'help'; section: string | null } | { tab: 'news' } | { tab: 'rooms'; view: RoomsView }
+type Route =
+  | { tab: 'settings' }
+  | { tab: 'help'; section: string | null }
+  | { tab: 'news' }
+  | { tab: 'feedback'; from: string | null }
+  | { tab: 'rooms'; view: RoomsView }
 
 const BAD_INVITE = 'Ссылка недействительна — попросите новую у ведущего'
 const BAD_DEVICE = 'Ссылка для другого устройства недействительна — попросите новую'
@@ -23,7 +29,8 @@ const BAD_DEVICE = 'Ссылка для другого устройства не
 // Хеш-роутинг: GitHub Pages отдаёт один index.html на любой адрес.
 // #/ — список, #/new — создать комнату, #/paste — «Вставить ссылку», #/room/<номер> — открытая комната (лента),
 // #/room/<номер>/members — её вкладка «Участники», #/settings; #/help и #/help/<раздел> — «Справка»,
-// #/news — «Что нового» (#175);
+// #/news — «Что нового» (#175); #/feedback — «Сообщить об ошибке или идее» из «Настроек»,
+// #/feedback/help/<раздел> — оттуда же из раздела «Справки» (#203);
 // #/room/<номер>/new — «Новый спор» (вид — переключателем; старые …/event/new, …/offer/new, …/lot/new,
 // …/choice/new открывают его с нужным видом);
 // #/room/<номер>/event/<номер события> — событие, #/room/<номер>/offer/<номер пари> — пари,
@@ -37,6 +44,9 @@ function routeFromHash(): Route {
   if (hash === '#/help') return { tab: 'help', section: null }
   const help = /^#\/help\/([^/?]+)$/.exec(hash)
   if (help) return { tab: 'help', section: decodeURIComponent(help[1]) }
+  if (hash === '#/feedback') return { tab: 'feedback', from: null }
+  const feedback = /^#\/feedback\/help\/([^/?]+)$/.exec(hash)
+  if (feedback) return { tab: 'feedback', from: decodeURIComponent(feedback[1]) }
   if (hash === '#/new') return { tab: 'rooms', view: { kind: 'new' } }
   if (hash === '#/paste') return { tab: 'rooms', view: { kind: 'paste' } }
   if (hash.startsWith('#/join/')) {
@@ -83,6 +93,8 @@ function routeFromHash(): Route {
 
 // Пункт меню, который выделен на этом адресе
 function placeOf(route: Route): MenuPlace {
+  // Форма отзыва — из «Настроек» → «О приложении»: выделены «Настройки»
+  if (route.tab === 'feedback') return 'settings'
   if (route.tab !== 'rooms') return route.tab
   const { view } = route
   if (view.kind === 'list') return 'summary'
@@ -97,6 +109,7 @@ function titleOf(route: Route, rooms: SavedRoom[] | null): string {
   if (route.tab === 'settings') return 'Настройки'
   if (route.tab === 'help') return 'Справка'
   if (route.tab === 'news') return 'Что нового'
+  if (route.tab === 'feedback') return 'Отзыв'
   const { view } = route
   // Главный экран: «Сводка» над «Моими комнатами» (#168); комнат нет — «Сводки» нет, только список
   if (view.kind === 'list') return rooms && rooms.length > 0 ? 'Сводка' : 'Мои комнаты'
@@ -168,6 +181,8 @@ export function App() {
             <HelpScreen section={route.section} />
           ) : route.tab === 'news' ? (
             <NewsScreen marked={news.marked} />
+          ) : route.tab === 'feedback' ? (
+            <FeedbackScreen from={route.from} />
           ) : (
             <Settings rooms={saved.rooms} fresh={news.fresh} />
           )}

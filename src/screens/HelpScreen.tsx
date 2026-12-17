@@ -1,7 +1,8 @@
 // «Справка» (#175, `#/help`, `#/help/<раздел>`): разделы чипами вверху (ссылки, открытый — aria-current),
 // ниже — раздел одного устройства: заголовок, «что это», шаги нумерованным списком, «Пример» из комнаты
 // «Шашлыки на даче», подразделы — свёрнутыми строками (Fold). Тексты — helpText.ts; адрес без раздела и
-// неизвестный — «Комната»
+// неизвестный — «Комната». Внизу — абзац и строка «Сообщить об ошибке или идее» (#203): форма отзыва,
+// откуда — этот раздел
 import { Fold } from './Fold'
 import { HELP, helpHref, helpSection } from './helpText'
 
@@ -39,6 +40,17 @@ export function HelpScreen({ section }: { section: string | null }) {
           ))}
         </div>
       )}
+      <section className="help-feedback" aria-label="Отзыв">
+        <p className="hint">Нашли ошибку или есть идея — напишите, отзыв увидит только разработчик.</p>
+        <div className="set-body">
+          <a className="set-row set-link" href={'#/feedback/help/' + s.id}>
+            <span className="set-label">Сообщить об ошибке или идее</span>
+            <span className="set-value" aria-hidden="true">
+              ›
+            </span>
+          </a>
+        </div>
+      </section>
     </div>
   )
 }

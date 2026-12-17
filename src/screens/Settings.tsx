@@ -1,7 +1,8 @@
 // «Настройки» по группам (Р-50, #175; макет — экран «Настройки»): «Внешний вид» — тема; «Это устройство» —
 // где ссылка для другого устройства и копия комнаты (у каждой комнаты — во вкладке «Участники»; загрузки
 // копии на сайте нет); «Сервер» — адрес сервера комнат с проверкой связи (Р-02) и пароль компании на
-// устройстве, свёрнуто (Fold); «О приложении» — «Что нового» с версией и точкой «новое», «Справка», «Сборка» — когда собран сайт и его коммит (#192)
+// устройстве, свёрнуто (Fold); «О приложении» — «Что нового» с версией и точкой «новое», «Справка»,
+// «Сообщить об ошибке или идее» (форма отзыва, #203), «Сборка» — когда собран сайт и его коммит (#192)
 import { useState, type FormEvent } from 'react'
 import { DEFAULT_SERVER, healthUrl } from '../rules/address'
 import { isHealth, PROTOCOL_VERSION } from '../rules/protocol'
@@ -99,6 +100,12 @@ export function Settings({ rooms, fresh }: { rooms: SavedRoom[] | null; fresh: b
           </a>
           <a className="set-row set-link" href="#/help">
             <span className="set-label">Справка</span>
+            <span className="set-value" aria-hidden="true">
+              ›
+            </span>
+          </a>
+          <a className="set-row set-link" href="#/feedback">
+            <span className="set-label">Сообщить об ошибке или идее</span>
             <span className="set-value" aria-hidden="true">
               ›
             </span>

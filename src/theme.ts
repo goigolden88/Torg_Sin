@@ -44,6 +44,11 @@ function systemDark(): boolean {
   return typeof matchMedia === 'function' && matchMedia(DARK_QUERY).matches
 }
 
+// Тема на экране сейчас — для сведений отзыва (#203)
+export function shownTheme(): Theme {
+  return resolveTheme(getTheme(), systemDark())
+}
+
 // Поставить тему на страницу: data-theme (как в системе — без атрибута) и цвет полосы браузера
 export function applyTheme(choice: ThemeChoice): void {
   const root = document.documentElement
