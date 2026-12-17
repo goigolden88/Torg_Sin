@@ -1,8 +1,8 @@
 // Сцены ролика по порядку (docs/ролик/сценарий.md). Каждая сцена ставит свою площадку (stage.ts) и
 // возвращает дубли для монтажа; сцены не зависят друг от друга — любую можно переснять отдельно
 // (npm run promo -- <имя>). В кадре — только выдуманные имена и суммы.
-import { type Cdp, type ServerModule } from '../shots/common.ts'
-import { END_SECONDS, endCard, HOOK_SECONDS, hookCard, INSTALL_SECONDS, installCard, TITLE_SECONDS, titleCard } from './cards.ts'
+import { PASSWORD, type Cdp, type ServerModule } from '../shots/common.ts'
+import { END_SECONDS, endCard, HOOK_SECONDS, hookCard, INSTALL_SECONDS, installCard, INVITE_SECONDS, inviteCard, TITLE_SECONDS, titleCard } from './cards.ts'
 import type { Painter } from './film.ts'
 import { Clip, SITE, type Phone, type Take } from './phone.ts'
 import { DAY, HOUR, openStage, type Stage } from './stage.ts'
@@ -88,7 +88,44 @@ async function opening(s: Studio): Promise<Take[]> {
   return [await s.painter.animate(s.work, 'hook', hookCard(), HOOK_SECONDS), await s.painter.animate(s.work, 'title', titleCard(), TITLE_SECONDS)]
 }
 
-// ─── 1. Вход по ссылке и первая ставка в пул ─────────────────────────────────
+// ─── 1. Создать комнату и позвать друзей ─────────────────────────────────────
+
+async function create(s: Studio): Promise<Take[]> {
+  // Площадка нужна ради сервера: комнату ведущая создаёт сама, с экрана
+  return onStage(s, { name: 'Проба', members: [] }, async (stage) => {
+    const anya = await stage.guest('Аня')
+    await anya.goto(SITE)
+    await anya.waitText('Мои комнаты')
+    await anya.eval(`localStorage.setItem('torgsin.server', ${JSON.stringify(stage.server.url)})`)
+    await anya.goto(`${SITE}#/`)
+    await anya.waitText('Комнат пока нет')
+
+    const creates = await Clip.shoot(s.work, 'create', anya, 'Ани', async (clip) => {
+      clip.say('Создай комнату|для своей компании')
+      await clip.hold(800)
+      await anya.tap('Создать комнату')
+      await anya.waitText('Новая комната')
+      await anya.type('Название', 'Дача', 100)
+      await anya.type('Ваше имя в комнате', 'Аня', 100)
+      await anya.type('Пароль компании', PASSWORD.slice(0, 9), 45)
+      await clip.cut(() => anya.fill('Пароль компании', PASSWORD))
+      await clip.hold(350)
+      await anya.tap('Создать')
+      await anya.waitText('Участники', '.room-tabs')
+      clip.say('Комната готова —|зови друзей')
+      await clip.hold(700)
+      await anya.tap('Участники', '.room-tabs')
+      await anya.tap('Пригласить')
+      await anya.waitText('Отправьте ссылку друзьям')
+      await clip.hold(1000)
+      await anya.tap('Поделиться')
+      await clip.hold(250)
+    })
+    return [creates, await s.painter.animate(s.work, 'invite', inviteCard(), INVITE_SECONDS)]
+  })
+}
+
+// ─── 2. Вход по ссылке и первая ставка в пул ─────────────────────────────────
 
 async function join(s: Studio): Promise<Take[]> {
   return onStage(s, { members: ['Вера', 'Гена', 'Дима', 'Лиза'] }, async (stage) => {
@@ -116,42 +153,41 @@ async function join(s: Studio): Promise<Take[]> {
     await borya.waitText('Ваше имя в комнате')
 
     const asks = await Clip.shoot(s.work, 'join-ask', borya, 'Бори', async (clip) => {
-      clip.say('Заходи по ссылке|из чата')
-      await clip.hold(900)
+      clip.say('Друг заходит|по ссылке')
+      await clip.hold(700)
       await borya.type('Ваше имя в комнате', 'Боря', 90)
       await borya.tap('Попроситься')
       await borya.waitText('Ждём, пока ведущий впустит')
-      await clip.hold(900)
+      await clip.hold(700)
     })
     await anya.waitText('Заявки (1)')
     const admits = await Clip.shoot(s.work, 'join-admit', anya, 'Ани', async (clip) => {
       clip.say('Ведущий впускает|только своих')
       await anya.reveal('Впустить')
-      await clip.hold(900)
+      await clip.hold(700)
       await anya.tap('Впустить')
       await anya.waitGone('Заявки (1)')
-      await clip.hold(900)
+      await clip.hold(700)
     })
     await borya.waitText(RAIN)
     await borya.still(`${s.stills}/01-komnata.png`)
 
     const bets = await Clip.shoot(s.work, 'pool', borya, 'Бори', async (clip) => {
-      clip.say('Ты в комнате.|Вот споры друзей')
-      await clip.hold(1200)
+      clip.say('Пул: ставки|в общий банк')
+      await clip.hold(900)
       await borya.tap(RAIN)
       await borya.waitText('На исход')
-      clip.say('Пул: ставки|в общий банк')
-      await clip.hold(1200)
+      await clip.hold(1000)
       await borya.tap({ css: '.ticket-side:nth-of-type(2)' })
       await borya.type('Сумма, ₽', '500', 110)
       clip.say('Кэф — вероятность|по ставкам')
       await clip.hold(1100)
       await borya.tap('Поставить')
       await borya.waitText('при нынешних ставках получите')
-      await clip.hold(800)
+      await clip.hold(700)
       await borya.tap(confirm)
       await borya.waitText('Ставка принята')
-      await clip.hold(1300)
+      await clip.hold(1100)
     })
     await borya.eval('scrollTo(0, 0)')
     await borya.still(`${s.stills}/02-pul.png`)
@@ -159,7 +195,7 @@ async function join(s: Studio): Promise<Take[]> {
   })
 }
 
-// ─── 2. Пари один на один: предложить, встречное, принять ────────────────────
+// ─── 3. Пари один на один: предложить, встречное, принять ────────────────────
 
 async function pari(s: Studio): Promise<Take[]> {
   return onStage(s, {}, async (stage) => {
@@ -242,7 +278,7 @@ async function pari(s: Studio): Promise<Take[]> {
   })
 }
 
-// ─── 3. Исход: отметки сторон, гарант ────────────────────────────────────────
+// ─── 4. Исход: отметки сторон, гарант ────────────────────────────────────────
 
 async function outcome(s: Studio): Promise<Take[]> {
   return onStage(s, {}, async (stage) => {
@@ -283,7 +319,7 @@ async function outcome(s: Studio): Promise<Take[]> {
   })
 }
 
-// ─── 4. Апелляция и суд присяжных ────────────────────────────────────────────
+// ─── 5. Апелляция и суд присяжных ────────────────────────────────────────────
 
 async function court(s: Studio): Promise<Take[]> {
   return onStage(s, {}, async (stage) => {
@@ -309,44 +345,15 @@ async function court(s: Studio): Promise<Take[]> {
       await gena.waitText('Суд · 3 места')
       clip.say('Суд: присяжные|по жребию')
       await gena.scroll({ css: 'section[aria-label="Суд"]', top: 150 })
-      await clip.hold(1700)
+      await clip.hold(2000)
     })
     await gena.still(`${s.stills}/05-sud.png`)
 
-    const seats = (await stage.state()).offers.find((o) => o.id === id)?.outcome?.court?.seats ?? []
-    const judges = seats.map((seat) => stage.byId(seat.member as string))
-    const juror = judges.find((j) => j.name !== 'Аня') ?? judges[0]
-    const phone = await stage.phone(juror.name)
-    await phone.goto(offerHref(stage, id))
-    await phone.waitText('Вы в суде: голос до')
-    await phone.reveal({ css: '[aria-label="Ваш голос"]' })
-    const votes = await phone.eval<string[]>(`[...document.querySelectorAll('[aria-label="Ваш голос"] button')].map((b) => b.innerText.trim())`)
-    console.log(`  суд: ${judges.map((j) => j.name).join(', ')}; в кадре — ${juror.name}; голоса: ${votes.join(' | ')}`)
-    const verdict = await Clip.shoot(s.work, 'court-vote', phone, owner(juror.name), async (clip) => {
-      clip.say('Как было на самом деле?')
-      await clip.hold(1100)
-      await phone.tap(votes[0], '[aria-label="Ваш голос"]')
-      await phone.waitText('Голос не изменить.', '.modal')
-      await clip.hold(800)
-      await phone.tap(confirm)
-      await phone.waitText('голос:')
-      await clip.cut(async () => {
-        for (const judge of judges) if (judge !== juror) await stage.post(`/offers/${id}/judge`, judge.name, { verdict: 'keep' })
-        await phone.waitText('Решение суда')
-      })
-      clip.say('Решение суда —|окончательное')
-      await clip.hold(1700)
-    })
-    return [appeals, verdict]
+    return [appeals]
   })
 }
 
-// Чей телефон — в родительном падеже, для метки над рамкой
-function owner(name: string): string {
-  return ({ Аня: 'Ани', Боря: 'Бори', Вера: 'Веры', Гена: 'Гены', Дима: 'Димы', Лиза: 'Лизы' } as Record<string, string>)[name] ?? name
-}
-
-// ─── 5. Расчёт: кто кому, меньше переводов, «Перевёл» — «Получил» ────────────
+// ─── 6. Расчёт: кто кому, меньше переводов, «Перевёл» — «Получил» ────────────
 
 async function settle(s: Studio): Promise<Take[]> {
   return onStage(s, { settleMode: 'fewest' }, async (stage) => {
@@ -400,7 +407,90 @@ async function settle(s: Studio): Promise<Take[]> {
   })
 }
 
-// ─── 6. Ещё есть: торг, лот, «Выбор», очки, «Сводка», установка ──────────────
+// ─── 7. Несколько комнат и «Сводка» ──────────────────────────────────────────
+
+async function rooms(s: Studio): Promise<Take[]> {
+  return onStage(s, {}, async (stage) => {
+    // У Бори три комнаты. «Футбол по средам»: Дима проиграл ему 300 ₽ и отметил «Перевёл» (дела со сроками
+    // «Сводка» считает по часам телефона, а они за часами сервера не сдвигаются — берём дело без срока).
+    // «Офис»: пул с его ставкой закрывается через несколько часов. «Дача»: Гена предлагает пари
+    const football = await stage.another('Футбол по средам', ['Боря', 'Дима', 'Лиза'])
+    const office = await stage.another('Офис', ['Боря', 'Вера', 'Гена'])
+    const pair = async (author: string, taker: string, condition: string, amount: number) => {
+      const closesAt = stage.now() + HOUR
+      const { offer } = await football.post<{ offer: { id: string } }>('/offers', author, {
+        condition,
+        check: 'Счёт на табло',
+        odds: { a: 1, b: 1 },
+        amount,
+        to: football.people[taker].memberId,
+        guarantor: football.people['Аня'].memberId,
+        closesAt,
+        expectedAt: closesAt + HOUR,
+      })
+      await football.post(`/offers/${offer.id}/accept`, taker, {})
+      return offer.id
+    }
+    const won = await pair('Боря', 'Дима', 'Забью со штрафного', 30000)
+    stage.skip(3 * HOUR)
+    await football.post(`/offers/${won}/mark`, 'Боря', { winner: 'author' })
+    await football.post(`/offers/${won}/mark`, 'Дима', { winner: 'author' })
+    await football.post('/transfers', 'Дима', { to: football.people['Боря'].memberId, amount: 30000 })
+    const report = stage.now() + 5 * HOUR
+    const { event } = await office.post<{ event: { id: string } }>('/events', 'Вера', {
+      condition: 'Сдадим отчёт до пятницы',
+      check: 'Письмо с отчётом в общей почте',
+      closesAt: report,
+      expectedAt: report + DAY,
+    })
+    await office.post(`/events/${event.id}/bets`, 'Гена', { outcome: '2', amount: 40000 })
+    await office.post(`/events/${event.id}/bets`, 'Боря', { outcome: '1', amount: 30000 })
+    const soon = stage.now() + DAY
+    await stage.post('/offers', 'Гена', {
+      condition: PULLUPS,
+      check: PULLUPS_CHECK,
+      side: 'no',
+      odds: { a: 3, b: 1 },
+      amount: 30000,
+      to: stage.people['Боря'].memberId,
+      guarantor: stage.people['Аня'].memberId,
+      closesAt: soon,
+      expectedAt: soon + HOUR,
+    })
+    await rainPool(stage, [['Вера', '1', 30000]])
+
+    const borya = await stage.phone('Боря')
+    await stage.also(borya, football, 'Боря')
+    await stage.also(borya, office, 'Боря')
+    for (const side of [football, office]) {
+      await borya.goto(side.href)
+      await borya.waitText('Участники', '.room-tabs')
+    }
+    await borya.goto(stage.href)
+    await borya.waitText(PULLUPS)
+
+    const menu = await Clip.shoot(s.work, 'rooms-menu', borya, 'Бори', async (clip) => {
+      clip.say('Комнат — сколько угодно')
+      await clip.hold(700)
+      await borya.tap({ css: 'button[aria-label="Меню"]' })
+      await borya.waitText('Футбол по средам')
+      await clip.hold(2300)
+      await borya.tap({ css: '.nav a.nav-item[href="#/"]' })
+      await borya.waitText('Ждут вас')
+      clip.say('Сводка: дела|из всех комнат')
+      await clip.hold(1500)
+      await borya.scroll(330, 900)
+      await clip.hold(1300)
+      await borya.scroll(330, 900)
+      await clip.hold(1200)
+    })
+    await borya.eval('scrollTo(0, 0)')
+    await borya.still(`${s.stills}/07-svodka.png`)
+    return [menu]
+  })
+}
+
+// ─── 8. Ещё есть: торг, лот, «Выбор», очки, установка ──────────────
 
 // Короткий дубль готового экрана: подпись и лёгкая прокрутка
 async function glance(s: Studio, name: string, phone: Phone, caption: string, scrollBy: number): Promise<Take> {
@@ -467,11 +557,7 @@ async function more(s: Studio): Promise<Take[]> {
     await show(`/choice/${choice.id}`, 'Куда едем в июле?')
     await borya.waitText('Карелия')
     const choices = await glance(s, 'more-choice', borya, 'Выбор: решают вклады', 0)
-    await borya.goto(`${SITE}#/`)
-    await borya.waitText('Дача')
-    await borya.waitText(PULLUPS)
-    const summary = await glance(s, 'more-summary', borya, 'Сводка: что ждёт тебя', 0)
-    return [auction, lots, choices, summary]
+    return [auction, lots, choices]
   })
   const points = await onStage(s, { name: 'Шахматы по пятницам', currency: 'PTS', members: ['Боря', 'Вера', 'Гена'] }, async (stage) => {
     const game = async (author: string, taker: string, guarantor: string, condition: string, amount: number, winner: 'author' | 'taker') => {
@@ -500,7 +586,7 @@ async function more(s: Studio): Promise<Take[]> {
     return [await glance(s, 'more-points', borya, 'Комната на очки —|совсем без денег', 0)]
   })
   const install = await s.painter.animate(s.work, 'more-install', installCard(), INSTALL_SECONDS)
-  return [...takes.slice(0, 3), ...points, takes[3], install]
+  return [...takes, ...points, install]
 }
 
 // ─── Финал ───────────────────────────────────────────────────────────────────
@@ -511,11 +597,13 @@ async function ending(s: Studio): Promise<Take[]> {
 
 export const SCENES: Scene[] = [
   { name: 'opening', about: 'крючок: спор в чате — и название', shoot: opening },
+  { name: 'create', about: 'создать комнату и позвать друзей: форма, «Пригласить», ссылка в чат', shoot: create },
   { name: 'join', about: 'вход по ссылке-приглашению, ведущий впускает, первая ставка в пул', shoot: join },
   { name: 'pari', about: 'пари один на один: предложить с кэфом 3 к 1, встречное 5 к 1, принять', shoot: pari },
   { name: 'outcome', about: 'исход пари: отметки сторон разошлись — решает гарант', shoot: outcome },
   { name: 'court', about: 'апелляция и суд присяжных по жребию', shoot: court },
   { name: 'settle', about: '«Расчёт»: кто кому, меньше переводов, «Перевёл» — «Получил»', shoot: settle },
-  { name: 'more', about: 'ещё есть: торг, лот, «Выбор», комната на очки, «Сводка», установка на телефон', shoot: more },
+  { name: 'rooms', about: 'несколько комнат в меню и «Сводка» с делами из всех', shoot: rooms },
+  { name: 'more', about: 'ещё есть: торг, лот, «Выбор», комната на очки, установка на телефон', shoot: more },
   { name: 'ending', about: 'финал: название, призыв, «без денег в приложении»', shoot: ending },
 ]

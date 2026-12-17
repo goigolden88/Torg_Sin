@@ -29,7 +29,17 @@ export type Stage = {
   byId: (memberId: string) => Person
   phone: (name: string) => Promise<Phone>
   guest: (name: string) => Promise<Phone> // телефон без комнаты — для входа по ссылке
+  another: (name: string, members: string[], currency?: string) => Promise<Side> // ещё комната на том же сервере
+  also: (phone: Phone, side: Side, who: string) => Promise<void> // открыть её на том же телефоне
   close: () => Promise<void>
+}
+
+// Ещё одна комната того же сервера (ведущая — тоже Аня): у человека комнат бывает несколько
+export type Side = {
+  roomId: string
+  href: string
+  people: Record<string, Person>
+  post: <T>(path: string, who: string, body: object) => Promise<T>
 }
 
 export type StageOptions = { name?: string; currency?: string; members?: string[]; settleMode?: string; seed?: string }
@@ -77,6 +87,28 @@ export async function openStage(cdp: Cdp, startServer: ServerModule['startServer
       return phone
     },
     guest: (name) => Phone.open(cdp, name),
+    another: async (name, members, currency = 'RUB') => {
+      const made = await api<{ roomId: string; invite: string; key: string; memberId: string }>(server, '/rooms', '', { password: PASSWORD, name, currency, hostName: 'Аня' })
+      const path = `/rooms/${made.roomId}`
+      const side: Side = {
+        roomId: made.roomId,
+        href: `${SITE}#/room/${made.roomId}`,
+        people: { Аня: { name: 'Аня', memberId: made.memberId, key: made.key } },
+        post: (to, who, body) => api(server, path + to, side.people[who].key, body),
+      }
+      for (const member of members) {
+        const j = await api<{ memberId: string; key: string }>(server, `${path}/join`, '', { invite: made.invite, name: member })
+        await api(server, `${path}/admit`, made.key, { request: j.memberId })
+        side.people[member] = { name: member, ...j }
+      }
+      return side
+    },
+    also: async (phone, side, who) => {
+      const { token } = await api<{ token: string }>(server, `/rooms/${side.roomId}/device`, side.people[who].key, {})
+      await phone.goto(`${SITE}#/device/${side.roomId}/${token}${query}`)
+      await phone.press('Открыть комнату здесь')
+      await phone.waitText('Участники')
+    },
     close: () => server.close(),
   }
   return stage

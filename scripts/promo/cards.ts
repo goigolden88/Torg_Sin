@@ -40,6 +40,31 @@ export const hookCard = (): string => `<style>${MOTION}
     <div class="ask in" style="--at: 2.4s"><div>А кто это<br>запомнит?</div></div>
   </div>`
 
+// Приглашение: ведущая кидает ссылку в чат компании — тем же сообщением, что даёт «Поделиться» в комнате
+export const INVITE_SECONDS = 2.7
+export const inviteCard = (): string => `<style>${MOTION}
+    .chat { position: absolute; inset: 0; ${BACKDROP} color: #fff; }
+    .head { display: flex; align-items: center; gap: 28px; padding: 150px 60px 40px; border-bottom: 2px solid rgb(255 255 255 / 0.08); }
+    .ava { width: 108px; height: 108px; border-radius: 50%; background: ${GOLD}; color: ${INK}; font-size: 52px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .head b { font-size: 54px; } .head span { display: block; font-size: 34px; color: #97a0b5; margin-top: 6px; }
+    .list { padding: 70px 50px; display: flex; flex-direction: column; gap: 44px; }
+    .msg { max-width: 860px; padding: 30px 40px 34px; border-radius: 44px; font-size: 54px; line-height: 1.2; font-weight: 600; }
+    .msg small { display: block; font-size: 34px; font-weight: 700; margin-bottom: 10px; color: ${GOLD}; }
+    .msg u { display: block; margin-top: 18px; font-size: 42px; color: #8fb4ff; text-underline-offset: 8px; white-space: nowrap; }
+    .left { align-self: flex-start; background: #262d3d; border-bottom-left-radius: 12px; }
+    .right { align-self: flex-end; background: #1f5bff; border-bottom-right-radius: 12px; }
+    .ask { position: absolute; left: 0; right: 0; bottom: 250px; display: flex; justify-content: center; }
+    .ask div { padding: 34px 56px 40px; border-radius: 40px; background: ${GOLD}; color: ${INK}; font-size: 84px; font-weight: 800; letter-spacing: -0.01em; box-shadow: 0 20px 60px rgb(0 0 0 / 0.5); text-align: center; line-height: 1.1; }
+  </style>
+  <div class="chat">
+    <div class="head"><div class="ava">Д</div><div><b>Дача</b><span>6 участников</span></div></div>
+    <div class="list">
+      <div class="msg left in" style="--at: 0.15s"><small>Аня</small>Заходи в комнату «Дача» в ТоргСине<u>goigolden88.github.io/Torg_Sin/…</u></div>
+      <div class="msg right in" style="--at: 1.0s">Иду!</div>
+    </div>
+    <div class="ask in" style="--at: 1.4s"><div>Ссылка —<br>в общий чат</div></div>
+  </div>`
+
 // Название
 export const TITLE_SECONDS = 2.3
 export const titleCard = (): string => `<style>${MOTION}
