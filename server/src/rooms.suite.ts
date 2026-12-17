@@ -6106,7 +6106,13 @@ export function roomsSuite(
         await ok(send(s, id, `choices/${choice.id}/stake`, { v: PROTOCOL_VERSION, option: forest, amount: 200 }, gosha.key))
         s.clock.now = choice.latestEnd + HOUR
         const people = [room, borya, vera, gosha]
-        const states = async (x: TestServer) => Promise.all(people.map((p) => ok<RoomStateResponse>(get(x, id, p.key))))
+        // По очереди, ведущий первым: его чтение пишет «заходил» (hostSeenAt), а параллельные чтения
+        // остальных иногда успевали раньше записи и видели старое время — тест падал сам (17.12).
+        const states = async (x: TestServer) => {
+          const out: RoomStateResponse[] = []
+          for (const p of people) out.push(await ok<RoomStateResponse>(get(x, id, p.key)))
+          return out
+        }
         const before = await states(s)
         expect(before[0].events[0].outcome?.appeal).toBeTruthy()
         expect(before[0].offers?.[0].status).toBe('accepted')

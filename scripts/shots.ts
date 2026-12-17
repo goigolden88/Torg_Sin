@@ -20,6 +20,9 @@
 // npm run shots -- outcomes courts — только названные (ширины и темы — как во всём прогоне),
 // shots/ не очищается: снимки других сценариев остаются. Имена — в списке SCENARIOS в конце файла.
 // npm run shots -- --theme=dark [имена] — только одна тема (light или dark); shots/ не очищается.
+// npm run shots -- --part=1/2, затем --part=2/2 — полный прогон частями (17.12): целиком он идёт дольше
+// 10 минут — предела одной команды у исполнителя. Сценарии делятся через один (1-й, 3-й… и 2-й, 4-й…),
+// чтобы части шли примерно поровну; shots/ очищает только первая часть полного прогона.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -99,6 +102,16 @@ function chooseThemes(flags: string[]): Theme[] {
   const unknown = picked.filter((t) => !THEMES.includes(t as Theme))
   if (unknown.length) throw new Error(`Нет такой темы: ${unknown.join(', ')}. Есть: ${THEMES.join(', ')}`)
   return THEMES.filter((t) => picked.includes(t))
+}
+
+// Часть прогона: --part=k/n — сценарии с номерами k, k+n, k+2n… (с единицы). Нет флага — все
+function choosePart(flags: string[], all: Scenario[]): { part: number; of: number; chosen: Scenario[] } {
+  if (!flags.length) return { part: 1, of: 1, chosen: all }
+  const m = /^--part=(\d+)\/(\d+)$/.exec(flags[flags.length - 1])
+  const part = m ? Number(m[1]) : 0
+  const of = m ? Number(m[2]) : 0
+  if (!m || of < 1 || part < 1 || part > of) throw new Error(`Часть прогона — --part=k/n, 1 ≤ k ≤ n (например --part=1/2), а не ${flags[flags.length - 1]}`)
+  return { part, of, chosen: all.filter((_, i) => i % of === part - 1) }
 }
 
 // Потоков — три, но не больше ядер: иначе Chrome'ы мешают друг другу и экраны не успевают за TIMEOUT
@@ -185,10 +198,12 @@ async function main(): Promise<void> {
   const started = Date.now()
   const args = process.argv.slice(2)
   const flags = args.filter((a) => a.startsWith('--theme='))
-  const names = args.filter((a) => !a.startsWith('--theme='))
-  const chosen = choose(names)
+  const partFlags = args.filter((a) => a.startsWith('--part='))
+  const names = args.filter((a) => !a.startsWith('--theme=') && !a.startsWith('--part='))
+  const { part, of, chosen } = choosePart(partFlags, choose(names))
   const themes = chooseThemes(flags)
-  if (!names.length && !flags.length) await rm(OUT, { recursive: true, force: true })
+  if (!names.length && !flags.length && part === 1) await rm(OUT, { recursive: true, force: true })
+  if (of > 1) console.log(`Часть ${part} из ${of}`)
   await mkdir(OUT, { recursive: true })
   console.log('Сценарии:', chosen.map((s) => s.name).join(', '))
   console.log('Темы:', themes.join(', '))
