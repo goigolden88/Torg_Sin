@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "shots": "node scripts/shots.ts",
+    "promo": "node scripts/promo.ts",
     "test": "vitest run",
     "server:check": "tsc --noEmit -p server && tsc --noEmit -p server/node",
     "server:node": "vite build --config server/node/vite.config.ts && node server/node/dist/main.js",
