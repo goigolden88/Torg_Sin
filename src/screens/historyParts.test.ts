@@ -15,6 +15,9 @@ import {
   offerItem,
   offerPastAt,
   onlyMine,
+  shortCondition,
+  spreadLabels,
+  totalsLines,
   totalsSeries,
   type OfferPhaseNow,
 } from './historyParts'
@@ -498,6 +501,46 @@ describe('график итогов (Р-57)', () => {
     const voided = event({ id: 'E4', outcome: outcome({ status: 'final', approved: approvedYes, finalAt: 900, void: true, payouts: [] }) })
     const promised = { ...bet, id: 'O3', odds: { a: 1, b: 1 }, amount: 0, takerAmount: 0, promise: { author: 'печёт пирог', taker: 'везёт шашлык' } }
     expect(totalsSeries(room, [approved, voided], [promised], NOW)).toEqual([])
+  })
+
+  it('линии: до 6 участников подписаны все; больше — три первых, три последних и свой, остальные серые', () => {
+    expect(totalsLines({ A: -100, B: 300, V: 0 }, 'A')).toEqual([
+      { memberId: 'B', total: 300, role: 'named' },
+      { memberId: 'V', total: 0, role: 'named' },
+      { memberId: 'A', total: -100, role: 'mine' },
+    ])
+    const nets = { A: 0, B: 700, V: 600, G: 500, D: 400, E: 300, F: 200, H: 100, I: -100 }
+    expect(totalsLines(nets, 'A').map((l) => [l.memberId, l.role])).toEqual([
+      ['B', 'named'],
+      ['V', 'named'],
+      ['G', 'named'],
+      ['D', 'rest'],
+      ['E', 'rest'],
+      ['F', 'rest'],
+      ['H', 'named'],
+      ['A', 'mine'],
+      ['I', 'named'],
+    ])
+    // Равные — по порядку участников
+    expect(totalsLines({ A: 0, B: 0 }, 'B').map((l) => l.memberId)).toEqual(['A', 'B'])
+  })
+
+  it('подписи не наезжают: сдвиг по высоте, в пределах рисунка', () => {
+    // Далеко друг от друга — на своих местах
+    expect(spreadLabels([20, 100], [20, 20], 200, 4)).toEqual([10, 90])
+    // Близко — вторая ниже первой на зазор
+    expect(spreadLabels([50, 52], [20, 20], 200, 4)).toEqual([40, 64])
+    // У нижнего края — подняты, у верхнего — опущены
+    expect(spreadLabels([195, 198], [20, 20], 200, 4)).toEqual([156, 180])
+    expect(spreadLabels([0], [20], 200, 4)).toEqual([0])
+    // Не помещаются — от верха подряд, ниже низа
+    expect(spreadLabels([10, 10, 10], [40, 40, 40], 100, 4)).toEqual([0, 44, 88])
+  })
+
+  it('условие в подсказке обрезано по слову', () => {
+    expect(shortCondition('Дойдём до маяка')).toBe('Дойдём до маяка')
+    expect(shortCondition('Дойдём до маяка за день, если не пойдёт дождь', 24)).toBe('Дойдём до маяка за день…')
+    expect(shortCondition('Сверхдлинноесловобезпробелов', 10)).toBe('Сверхдлинн…')
   })
 
   it('вышедший участник, чей итог менялся, — тоже линия', () => {

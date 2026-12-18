@@ -82,6 +82,9 @@ export type HistoryItem = {
   mine: MyResult
 }
 
+// Вид прошедшего словом — в строке «Истории» и подсказке графика итогов
+export const KIND_LABEL: Record<HistoryItem['kind'], string> = { event: 'Событие', offer: 'Пари', lot: 'Лот', choice: 'Выбор' }
+
 // Строка события: исход — название утверждённого («Да»; «без игры» — пометкой), «отменено» / «отменено
 // судом»; мой результат — net из выплат исхода, у отменённого — возврат моих ставок. Участник — кто ставил
 export function eventItem(e: EventView, me: string, now: number): HistoryItem | null {
@@ -311,6 +314,46 @@ export function totalsSeries(
     for (const [id, net] of Object.entries(p.changes)) nets[id] += net
     return { ...p, nets: { ...nets } }
   })
+}
+
+// Линия графика итогов: участник, его итог в конце, роль — своя (цвет акцента, толще), с подписью (своим
+// цветом) или серая тонкая без подписи
+export type TotalsLine = { memberId: string; total: number; role: 'mine' | 'named' | 'rest' }
+
+// Сколько участников графика подписаны все; больше — подписаны три первых, три последних по итогу и свой
+export const NAMED_LINES = 6
+
+// Линии по итогу в конце (по убыванию; равные — по порядку участников в nets)
+export function totalsLines(nets: Record<string, number>, me: string): TotalsLine[] {
+  const ranked = Object.entries(nets)
+    .map(([memberId, total], i) => ({ memberId, total, i }))
+    .sort((a, b) => b.total - a.total || a.i - b.i)
+  const all = ranked.length <= NAMED_LINES
+  return ranked.map(({ memberId, total }, rank): TotalsLine => {
+    const role = memberId === me ? 'mine' : all || rank < 3 || rank >= ranked.length - 3 ? 'named' : 'rest'
+    return { memberId, total, role }
+  })
+}
+
+// Подписи в конце линий без наезда (сдвиг по высоте): centers — где подписи хотели бы стоять (середина, px,
+// сверху вниз), heights — их высоты, height — высота рисунка, gap — зазор. Ответ — верх каждой подписи:
+// как можно ближе к своей линии, не выше верха рисунка и не ниже низа; не помещаются все — ниже низа
+export function spreadLabels(centers: readonly number[], heights: readonly number[], height: number, gap: number): number[] {
+  const tops = centers.map((c, i) => c - heights[i] / 2)
+  for (let i = 0; i < tops.length; i++) tops[i] = Math.max(tops[i], i === 0 ? 0 : tops[i - 1] + heights[i - 1] + gap)
+  for (let i = tops.length - 1; i >= 0; i--) {
+    const limit = i === tops.length - 1 ? height : tops[i + 1] - gap
+    tops[i] = Math.min(tops[i], limit - heights[i])
+  }
+  for (let i = 0; i < tops.length; i++) tops[i] = Math.max(tops[i], i === 0 ? 0 : tops[i - 1] + heights[i - 1] + gap)
+  return tops
+}
+
+// Условие в подсказке графика — не длиннее max знаков: обрезано по слову с «…» (полное — в title)
+export function shortCondition(text: string, max = 60): string {
+  if (text.length <= max) return text
+  const space = text.slice(0, max + 1).lastIndexOf(' ') // пробел сразу за max-м знаком — слово целое
+  return (space > max / 2 ? text.slice(0, space) : text.slice(0, max)).replace(/[\s,.;:—-]+$/, '') + '…'
 }
 
 // Переключатель «Все / С моим участием»
