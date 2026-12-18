@@ -2572,8 +2572,9 @@ h3 {
 }
 
 .totals-frame {
+  --totals-h: clamp(10rem, 48vw, 15rem); /* высота рисунка; подписям нужно больше — больше (TotalsChart) */
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: minmax(clamp(10rem, 48vw, 15rem), auto) auto;
+  grid-template-rows: var(--totals-h) auto;
 }
 
 .totals-y {

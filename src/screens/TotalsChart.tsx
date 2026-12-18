@@ -9,13 +9,14 @@
 // итогов в нём. Рисунок — свой SVG (Р-12, как ChanceChart): в рамке 0…100 растягивается по ширине
 // контейнера, толщина линий и точек — в пикселях экрана (vector-effect), подписи — обычным текстом рядом
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { formatDate } from '../rules/date'
+import { formatDate, formatDateTime } from '../rules/date'
 import type { SavedRoom } from '../store/db'
 import { nameOf } from './eventParts'
 import { KIND_LABEL, shortCondition, spreadLabels, totalsLines, type TotalsLine, type TotalsPoint } from './historyParts'
 import { signedSum } from './settleParts'
 
 const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 const LABEL_GAP = 4 // зазор между подписями, px
 
 export function TotalsChart({ room, points }: { room: SavedRoom; points: readonly TotalsPoint[] }) {
@@ -57,7 +58,8 @@ export function TotalsChart({ room, points }: { room: SavedRoom; points: readonl
       const labels = [...ends.children] as HTMLElement[]
       const heights = labels.map((el) => el.offsetHeight)
       const centers = named.map((l) => (y(l.total) / 100) * height)
-      const tops = spreadLabels(centers, heights, height, LABEL_GAP).map((t) => Math.round(t))
+      // Вниз не округляем: подпись не ниже низа рисунка, иначе столбец подписей растянул бы рисунок
+      const tops = spreadLabels(centers, heights, height, LABEL_GAP).map((t) => Math.floor(t))
       const same = (a: number[], b: number[]) => a.length === b.length && a.every((t, i) => t === b[i])
       setLayout((prev) => (same(prev.tops, tops) && same(prev.heights, heights) ? prev : { tops, heights }))
     }
@@ -67,6 +69,10 @@ export function TotalsChart({ room, points }: { room: SavedRoom; points: readonl
     watch.observe(ends)
     return () => watch.disconnect()
   }, [key]) // named и y зависят только от key
+
+  // Сколько нужно по высоте всем подписям подряд: не помещаются в рисунок — рисунок выше. От мест подписей
+  // не зависит — рисунок и подписи не раскачивают друг друга
+  const needed = layout.heights.length ? layout.heights.reduce((s, h) => s + h, 0) + LABEL_GAP * (layout.heights.length - 1) : 0
 
   const selected = picked !== null && picked < points.length ? picked : null
   const point = selected !== null ? points[selected] : null
@@ -90,10 +96,11 @@ export function TotalsChart({ room, points }: { room: SavedRoom; points: readonl
     setPicked(Math.min(points.length - 1, Math.max(0, from + dir)))
   }
 
-  // Цвет линии: своя — акцент, подписанные — по порядку --series-N, остальные — серые
+  // Цвет линии: своя — акцент, подписанные — по порядку --series-2…7 (--series-1 синий, как акцент; чужих
+  // подписанных не больше шести), остальные — серые
   const tone = new Map<string, string>()
   let n = 0
-  for (const l of lines) tone.set(l.memberId, l.role === 'mine' ? 'totals-mine' : l.role === 'rest' ? 'totals-rest' : `series-${(n++ % 7) + 1}`)
+  for (const l of lines) tone.set(l.memberId, l.role === 'mine' ? 'totals-mine' : l.role === 'rest' ? 'totals-rest' : `series-${(n++ % 6) + 2}`)
   const who = (id: string) => nameOf(room, id) + (id === me ? ' (вы)' : '')
   // Ломаная участника: от нуля в начале оси через каждый спор
   const path = (id: string) => [`0,${y(0)}`, ...points.map((p) => `${x(p.at)},${y(p.nets[id] ?? 0)}`)].join(' ')
@@ -103,11 +110,13 @@ export function TotalsChart({ room, points }: { room: SavedRoom; points: readonl
   // Подписи осей высоты: наибольший и наименьший итог и ноль; близкие к нулю (ближе 12 %) — без подписи
   const ticks = [max, 0, min].filter((v, i) => i === 1 || (v !== 0 && Math.abs(y(v) - y(0)) >= 12))
   const money = (v: number) => signedSum(v, room.currency)
+  // Подпись оси времени: споры в пределах пары суток — с часами и минутами, дольше — дата
+  const axisTime = (ms: number) => (span < 2 * DAY ? formatDateTime(ms) : formatDate(ms))
   const widest = ticks.map(money).reduce((a, b) => (b.length > a.length ? b : a), '')
 
   return (
     <section aria-label="График итогов" className="chart totals-chart">
-      <div className="chart-frame totals-frame">
+      <div className="chart-frame totals-frame" style={needed > 0 ? { gridTemplateRows: `max(var(--totals-h), ${needed}px) auto` } : undefined}>
         <div className="chart-y totals-y" aria-hidden="true">
           {ticks.map((v) => (
             <span key={v} style={{ top: `${y(v)}%` }}>
@@ -157,8 +166,8 @@ export function TotalsChart({ room, points }: { room: SavedRoom; points: readonl
           ))}
         </div>
         <div className="chart-x" aria-hidden="true">
-          <span>{formatDate(start)}</span>
-          <span>{formatDate(last.at)}</span>
+          <span>{axisTime(start)}</span>
+          <span>{axisTime(last.at)}</span>
         </div>
       </div>
 
