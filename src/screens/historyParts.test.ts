@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { EventView, OfferStatus, OfferView, OutcomeView } from '../rules/protocol'
-import type { SavedRoom } from '../store/db'
+import { NORMAL_TIMES } from '../rules/pace'
+import type { ChoiceView, EventView, LotView, OfferStatus, OfferView, OutcomeView } from '../rules/protocol'
+import { roomSettlement } from '../rules/settle'
+import { savedSettlement, type SavedRoom } from '../store/db'
+import { choiceState } from './choiceParts'
+import { eventState } from './courtParts'
 import {
   eventItem,
   eventPastAt,
@@ -11,8 +15,14 @@ import {
   offerItem,
   offerPastAt,
   onlyMine,
+  shortCondition,
+  spreadLabels,
+  totalsLines,
+  totalsSeries,
   type OfferPhaseNow,
 } from './historyParts'
+import { lotState } from './lotParts'
+import { offerState } from './offerParts'
 
 const N = ' ' // неразрывный пробел перед знаком валюты
 const DAY = 24 * 60 * 60 * 1000
@@ -341,5 +351,200 @@ describe('«История» комнаты', () => {
     expect(historyLine(12)).toBe('История · 12')
     expect(historyLine(0)).toBeNull()
     expect(historyHref('R1')).toBe('#/room/R1/history')
+  })
+})
+
+describe('график итогов (Р-57)', () => {
+  // Пул: Аня 300 ₽ на «Да», Боря 100 ₽ на «Нет»; «Да» утверждено без возражений, через неделю — окончательно
+  const objectionUntil = 100 + DAY
+  const pool = event({
+    id: 'E1',
+    outcome: outcome({
+      status: 'final',
+      objectionUntil,
+      approved: { outcome: 'yes', at: objectionUntil, how: 'unopposed', by: null },
+      finalAt: objectionUntil + 7 * DAY,
+      payouts,
+    }),
+  })
+  const cancelledEvent = event({ id: 'E2', status: 'cancelled', cancelled: { at: 300, by: 'A', reason: null } })
+  // Пари: Аня 300 ₽ против 100 ₽ Бори, обе стороны отметили «прав соперник» — окончательно сразу
+  const AGREED = 3 * DAY
+  const bet = offer({
+    id: 'O1',
+    status: 'accepted',
+    accepted: { by: 'B', at: 30 },
+    outcome: {
+      phase: 'final',
+      marks: { author: 'taker', taker: 'taker' },
+      guarantorId: 'V',
+      turnAt: AGREED,
+      guarantorUntil: null,
+      needSince: null,
+      nominations: {},
+      approved: { winner: 'taker', at: AGREED, how: 'agreement', by: null },
+      finalAt: AGREED,
+    },
+  })
+  const withdrawn = offer({ id: 'O2', status: 'withdrawn', withdrawnAt: 500, to: null })
+  // Лот Бори: Вера 1 000 ₽, Аня 1 500 ₽ — Аня отметила «Получил»
+  const LOT_END = 10 * DAY
+  const lotBids = [
+    { id: 'lb1', at: LOT_END - 20, by: 'V', amount: 100000 },
+    { id: 'lb2', at: LOT_END - 10, by: 'A', amount: 150000 },
+  ]
+  const lot: LotView = {
+    id: 'L1',
+    at: 9 * DAY,
+    sellerId: 'B',
+    title: 'Велосипед',
+    description: 'синий',
+    start: 100000,
+    step: 10000,
+    closesAt: LOT_END,
+    latestEnd: LOT_END + 30 * 60 * 1000,
+    endsAt: LOT_END,
+    times: { ...NORMAL_TIMES },
+    status: 'received',
+    bids: lotBids,
+    best: lotBids[1],
+    winner: 'A',
+    amount: 150000,
+    withdrawnAt: null,
+    handedAt: LOT_END + 100,
+    declinedAt: null,
+    disputedAt: null,
+    disputeFrom: null,
+    silenceUntil: null,
+    received: { at: LOT_END + 200, how: 'mark' },
+    closedAt: LOT_END + 200,
+  }
+  // Выбор Ани «Куда едем?» (получатель — Аня): Вера 500 ₽ в Ладогу, Боря 400 ₽ в Карелию — победила Ладога
+  const CHOICE_END = 20 * DAY
+  const stakes = [
+    { id: 's1', at: CHOICE_END - 20, by: 'V', option: '1', amount: 50000 },
+    { id: 's2', at: CHOICE_END - 10, by: 'B', option: '2', amount: 40000 },
+  ]
+  const choice: ChoiceView = {
+    id: 'C1',
+    at: 15 * DAY,
+    authorId: 'A',
+    question: 'Куда едем?',
+    recipientId: 'A',
+    cashbox: false,
+    optionsUntil: 16 * DAY,
+    closesAt: CHOICE_END,
+    latestEnd: CHOICE_END + 30 * 60 * 1000,
+    endsAt: CHOICE_END,
+    status: 'decided',
+    failed: null,
+    options: [
+      { id: '1', at: 15 * DAY, by: 'A', title: 'Ладога', total: 50000 },
+      { id: '2', at: 15 * DAY, by: 'A', title: 'Карелия', total: 40000 },
+    ],
+    stakes,
+    winner: '1',
+    how: 'sum',
+    draw: null,
+    debts: [{ from: 'V', to: 'A', amount: 50000 }],
+    closedAt: CHOICE_END,
+  }
+  const NOW = 30 * DAY
+  const events = [pool, cancelledEvent]
+  const offers = [bet, withdrawn]
+
+  it('точки — окончательные споры по времени накопленным итогом; отменённое и не состоявшееся — без точки', () => {
+    const series = totalsSeries(room, events, offers, NOW, [lot], [choice])
+    expect(series.map((p) => [p.kind, p.id, p.at])).toEqual([
+      ['offer', 'O1', AGREED],
+      ['event', 'E1', objectionUntil + 7 * DAY],
+      ['lot', 'L1', LOT_END + 200],
+      ['choice', 'C1', CHOICE_END],
+    ])
+    expect(series.map((p) => p.changes)).toEqual([{ A: -30000, B: 30000 }, { A: 10000, B: -10000 }, { B: 150000, A: -150000 }, { A: 50000, V: -50000 }])
+    expect(series.map((p) => p.nets)).toEqual([
+      { A: -30000, B: 30000, V: 0 },
+      { A: -20000, B: 20000, V: 0 },
+      { A: -170000, B: 170000, V: 0 },
+      { A: -120000, B: 170000, V: -50000 },
+    ])
+    expect(series[2].condition).toBe('Велосипед')
+    expect(series[3].condition).toBe('Куда едем?')
+  })
+
+  it('последняя точка равна «Итогам» (свод расчёта) у каждого участника', () => {
+    const settlement = roomSettlement(
+      {
+        currency: room.currency,
+        members: room.members.map((m) => m.id),
+        events: events.map((e) => eventState(e, room.hostId)),
+        offers: offers.map(offerState),
+        lots: [lotState(lot)],
+        choices: [choiceState(choice)],
+        cases: [],
+        transfers: [],
+      },
+      NOW,
+    )
+    const totals = savedSettlement({ ...room, settlement })?.members.map((m) => [m.memberId, m.total.amount])
+    expect(totals).toEqual([
+      ['A', -120000],
+      ['B', 170000],
+      ['V', -50000],
+    ])
+    const last = totalsSeries(room, events, offers, NOW, [lot], [choice]).at(-1)
+    expect(Object.entries(last?.nets ?? {})).toEqual(totals)
+  })
+
+  it('ещё не окончательное, «без игры» и на обещание — без точки', () => {
+    const approved = event({ id: 'E3', outcome: outcome({ status: 'approved', approved: approvedYes, finalAt: NOW + DAY, payouts }) })
+    const voided = event({ id: 'E4', outcome: outcome({ status: 'final', approved: approvedYes, finalAt: 900, void: true, payouts: [] }) })
+    const promised = { ...bet, id: 'O3', odds: { a: 1, b: 1 }, amount: 0, takerAmount: 0, promise: { author: 'печёт пирог', taker: 'везёт шашлык' } }
+    expect(totalsSeries(room, [approved, voided], [promised], NOW)).toEqual([])
+  })
+
+  it('линии: до 6 участников подписаны все; больше — три первых, три последних и свой, остальные серые', () => {
+    expect(totalsLines({ A: -100, B: 300, V: 0 }, 'A')).toEqual([
+      { memberId: 'B', total: 300, role: 'named' },
+      { memberId: 'V', total: 0, role: 'named' },
+      { memberId: 'A', total: -100, role: 'mine' },
+    ])
+    const nets = { A: 0, B: 700, V: 600, G: 500, D: 400, E: 300, F: 200, H: 100, I: -100 }
+    expect(totalsLines(nets, 'A').map((l) => [l.memberId, l.role])).toEqual([
+      ['B', 'named'],
+      ['V', 'named'],
+      ['G', 'named'],
+      ['D', 'rest'],
+      ['E', 'rest'],
+      ['F', 'rest'],
+      ['H', 'named'],
+      ['A', 'mine'],
+      ['I', 'named'],
+    ])
+    // Равные — по порядку участников
+    expect(totalsLines({ A: 0, B: 0 }, 'B').map((l) => l.memberId)).toEqual(['A', 'B'])
+  })
+
+  it('подписи не наезжают: сдвиг по высоте, в пределах рисунка', () => {
+    // Далеко друг от друга — на своих местах
+    expect(spreadLabels([20, 100], [20, 20], 200, 4)).toEqual([10, 90])
+    // Близко — вторая ниже первой на зазор
+    expect(spreadLabels([50, 52], [20, 20], 200, 4)).toEqual([40, 64])
+    // У нижнего края — подняты, у верхнего — опущены
+    expect(spreadLabels([195, 198], [20, 20], 200, 4)).toEqual([156, 180])
+    expect(spreadLabels([0], [20], 200, 4)).toEqual([0])
+    // Не помещаются — от верха подряд, ниже низа
+    expect(spreadLabels([10, 10, 10], [40, 40, 40], 100, 4)).toEqual([0, 44, 88])
+  })
+
+  it('условие в подсказке обрезано по слову', () => {
+    expect(shortCondition('Дойдём до маяка')).toBe('Дойдём до маяка')
+    expect(shortCondition('Дойдём до маяка за день, если не пойдёт дождь', 24)).toBe('Дойдём до маяка за день…')
+    expect(shortCondition('Сверхдлинноесловобезпробелов', 10)).toBe('Сверхдлинн…')
+  })
+
+  it('вышедший участник, чей итог менялся, — тоже линия', () => {
+    const series = totalsSeries({ ...room, members: room.members.filter((m) => m.id !== 'B') }, [pool], [], NOW)
+    expect(series[0].nets).toEqual({ A: 10000, V: 0, B: -10000 })
   })
 })

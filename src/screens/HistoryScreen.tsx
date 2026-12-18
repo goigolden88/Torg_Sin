@@ -1,5 +1,6 @@
 // Экран «История» комнаты (Р-11, этап 5): сверху «Итоги» — участники по убыванию итога по окончательным
-// событиям и пари (свод расчёта из ответа комнаты; свода нет — блока нет); ниже — прошедшие события, пари,
+// событиям и пари (свод расчёта из ответа комнаты; свода нет — блока нет); под ними — свёрнутой строкой
+// «График итогов» (Р-57, TotalsChart; меньше двух окончательных споров — строки нет); ниже — прошедшие события, пари,
 // лоты и выборы, новое сверху: условие, исход, мой результат, дата. Переключатель «Все / С моим участием».
 // Нажатие — тот же экран события, пари, лота или выбора; «Назад» с него ведёт сюда. Что прошедшее — historyParts (с тестами).
 // Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное. В самом низу — «Участники:
@@ -14,11 +15,12 @@ import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, typ
 import { BackLink, useEscape } from './BackLink'
 import { choiceHref } from './choiceParts'
 import { eventHref } from './eventParts'
-import { historyItems, myResultText, onlyMine, type HistoryItem } from './historyParts'
+import { historyItems, KIND_LABEL, myResultText, onlyMine, totalsSeries, type HistoryItem } from './historyParts'
 import { Leaders } from './Leaders'
 import { lotHref } from './lotParts'
 import { lifeItems } from './memberParts'
 import { offerHref } from './offerParts'
+import { TotalsChart } from './TotalsChart'
 import { useRoom, useServerNow } from './useRoom'
 
 export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (room: SavedRoom) => void }) {
@@ -42,6 +44,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
       <h2 className="room-title">История — {room.name}</h2>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       <Totals room={room} />
+      <TotalsFold room={room} now={now} />
       <section className="history-list" aria-label="Прошедшее">
         <h3>Прошедшие события, пари, лоты и выборы</h3>
         {all.length === 0 ? (
@@ -107,8 +110,6 @@ function Life({ room }: { room: SavedRoom }) {
   )
 }
 
-const KIND_LABEL: Record<HistoryItem['kind'], string> = { event: 'Событие', offer: 'Пари', lot: 'Лот', choice: 'Выбор' }
-
 // Строка прошедшего карточкой (Р-50, #174 — как окончательная в ленте): сверху «Пари · исход: Не сбылось» и
 // дата, ниже условие, справа «ваш результат» числом его цветом («−300 ₽», «вы не участвовали»)
 function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
@@ -152,5 +153,31 @@ function Totals({ room }: { room: SavedRoom }) {
       <p className="hint">По окончательным событиям и пари</p>
       <Leaders room={room} settlement={settlement} />
     </section>
+  )
+}
+
+// Шире телефона (ступень 600 px) «График итогов» открыт сразу
+const WIDE = '(min-width: 600px)'
+
+// «График итогов» (Р-57): свёрнутой строкой под «Итогами» — на телефоне свёрнут, шире развёрнут; меньше
+// двух окончательных споров, изменивших итоги, — строки нет. Точки — totalsSeries (historyParts)
+function TotalsFold({ room, now }: { room: SavedRoom; now: number }) {
+  const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches)
+  const points = totalsSeries(room, savedEvents(room), savedOffers(room), now, savedLots(room), savedChoices(room))
+  if (points.length < 2) return null
+  return (
+    <details className="totals-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="more-toggle">
+        <span className="more-toggle-text">
+          График итогов
+          <span className="hint">окончательных споров — {points.length}</span>
+        </span>
+        <span className="more-toggle-mark" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </summary>
+      {/* Свёрнут — рисунка нет: подписи меряются только на видимом */}
+      {open && <TotalsChart room={room} points={points} />}
+    </details>
   )
 }

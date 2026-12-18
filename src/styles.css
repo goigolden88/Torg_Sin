@@ -2551,6 +2551,103 @@ h3 {
   margin-top: 1rem;
 }
 
+/* «График итогов» (Р-57): свёрнутой строкой под «Итогами» (вид — как «Ещё условия» пари), внутри —
+   рисунок как у вероятности (.chart-frame): слева итоги по высоте, рисунок по ширине, справа подписи в
+   конце линий — имя и итог, цветной чертой линии слева; отступ подписи сверху — от замера (TotalsChart),
+   не помещаются — рисунок выше. Своя линия — акцентом и толще, без подписи — серая тонкая */
+.totals-fold {
+  margin-top: 0.75rem;
+}
+
+.totals-fold > summary {
+  list-style: none;
+}
+
+.totals-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.totals-fold[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+.totals-frame {
+  --totals-h: clamp(10rem, 48vw, 15rem); /* высота рисунка; подписям нужно больше — больше (TotalsChart) */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--totals-h) auto;
+}
+
+.totals-y {
+  width: auto;
+}
+
+/* Ширина столбца итогов — по самой длинной подписи: невидимая её копия в потоке */
+.totals-y-size {
+  visibility: hidden;
+  height: 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totals-ends {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 7rem;
+}
+
+.totals-end {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding-left: 0.4rem;
+  border-left: 3px solid var(--c);
+  font-size: 0.85rem;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.totals-end strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.totals-end.totals-mine .totals-end-name {
+  font-weight: 700;
+}
+
+.totals-mine {
+  --c: var(--accent);
+}
+
+.totals-rest {
+  --c: var(--muted);
+}
+
+.totals-chart .chart-dots {
+  stroke-width: 6;
+}
+
+.totals-line-mine .chart-line {
+  stroke-width: 3.5;
+}
+
+.totals-line-mine .chart-dots {
+  stroke-width: 9;
+}
+
+.totals-line-rest .chart-line {
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+@media (min-width: 600px) {
+  .totals-ends {
+    max-width: 11rem;
+  }
+}
+
 /* «Итоги» (Р-50, #174; макет — «Участники» экрана «Расчёт»): место, имя, итог с основанием справа; свой — рамкой */
 .lead {
   list-style: none;
