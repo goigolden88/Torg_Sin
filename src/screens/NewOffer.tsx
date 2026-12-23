@@ -8,8 +8,8 @@
 // сервера — текстом под формой, введённое остаётся. Проверка до отправки — правила (offer.ts). Под
 // сроками — сроки комнаты (темп, Р-35). «Как примут» (Р-37): «Принимает первый» или «Торг до …» — вместо
 // кэфа старт (наименьшая сумма соперника) и шаг (подставлен 10 % старта), «Приём до» — «Конец торга» со
-// строкой «Торг закончится не позже …», адресата нет. repeat — «Повторить» не состоявшийся торг: те же
-// условия, сроки — та же длительность от нового «сейчас» (repeatForm). В «Кому» и «Гарант» — только кто в
+// строкой «Торг закончится не позже …», адресата нет. repeat — «Повторить» прошедшее пари (Р-58): условия
+// глазами нажавшего, сроки сдвинуты (repeatForm). В «Кому» и «Гарант» — только кто в
 // игре: вышедших и помеченных «выбыл» нет (Р-40, Р-41). «На кону» (Р-44): «Сумма» или «Обещание» — тогда
 // «Если проиграю, я…» и «Если проиграет он…» (по умолчанию — то же); кэф, сумма и «Как примут» скрыты.
 // Короткая форма (Р-50, #172): открыты условие, «как проверяем» (правила без него пари не примут), сторона,
@@ -90,32 +90,32 @@ export function NewOffer({
 }) {
   const { sync, clock, pace, refresh } = useRoom(room, onUpdate)
   const code = isCurrencyCode(room.currency) ? room.currency : null
-  // «Повторить» (Р-37): условия не состоявшегося торга, сроки — от нового «сейчас»; пари нет — пустая форма
+  // «Повторить» (Р-58): условия прошедшего пари глазами нажавшего, сроки сдвинуты; пари нет — пустая форма
   const [again] = useState(() => {
     const source = repeat ? savedOffers(room).find((o) => o.id === repeat) : undefined
-    return source ? repeatForm(source, room.hostId, serverTime(clock)) : null
+    return source ? repeatForm(room, source, serverTime(clock)) : null
   })
-  const field = (n: number | undefined) => (n !== undefined && code ? unitsText(n, code) : '')
+  const field = (n: number | null | undefined) => (typeof n === 'number' && code ? unitsText(n, code) : '')
   const [condition, setCondition] = useState(again?.condition ?? '')
   const [check, setCheck] = useState(again?.check ?? '')
   const [side, setSide] = useState<'yes' | 'no'>(again?.side ?? 'yes')
-  const [mode, setMode] = useState<'first' | 'auction'>(again ? 'auction' : 'first') // «Принимает первый» / «Торг до …»
-  const [stake, setStake] = useState<'money' | 'promise'>('money') // на кону — сумма / обещание (Р-44)
-  const [promise, setPromise] = useState('') // «Если проиграю, я…»
-  const [theirs, setTheirs] = useState<string | null>(null) // «Если проиграет он…»; null — то же, что своё
-  const [a, setA] = useState('1')
-  const [b, setB] = useState('1')
+  const [mode, setMode] = useState<'first' | 'auction'>(again?.auction ? 'auction' : 'first') // «Принимает первый» / «Торг до …»
+  const [stake, setStake] = useState<'money' | 'promise'>(again?.promise ? 'promise' : 'money') // на кону — сумма / обещание (Р-44)
+  const [promise, setPromise] = useState(again?.promise?.mine ?? '') // «Если проиграю, я…»
+  const [theirs, setTheirs] = useState<string | null>(again?.promise?.theirs ?? null) // «Если проиграет он…»; null — то же, что своё
+  const [a, setA] = useState(String(again?.odds.a ?? 1))
+  const [b, setB] = useState(String(again?.odds.b ?? 1))
   const [amount, setAmount] = useState(field(again?.amount))
-  const [start, setStart] = useState(field(again?.start)) // старт торга — наименьшая сумма соперника
-  const [step, setStep] = useState<string | null>(again ? field(again.step) : null) // null — подставлен 10 % старта
-  const [to, setTo] = useState('') // пусто — открытое
+  const [start, setStart] = useState(field(again?.auction?.start)) // старт торга — наименьшая сумма соперника
+  const [step, setStep] = useState<string | null>(field(again?.auction?.step) || null) // null — подставлен 10 % старта
+  const [to, setTo] = useState(again?.to ?? '') // пусто — открытое
   const [times] = useState(() => defaultTimes(Date.now()))
   const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : times.closes)
   const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : times.expected)
   const [guarantor, setGuarantor] = useState(again?.guarantor ?? '') // пусто — ведущий
   const [none, setNone] = useState(again?.none ?? false) // без гаранта (Р-36): разошлись — суд
   const [subject, setSubject] = useState(again?.subject ?? '') // о ком спор (Р-26); пусто — ни о ком
-  // «Ещё условия» раскрыты; «Повторить» торг — сразу: его условия и есть «ещё условия»
+  // «Ещё условия» раскрыты; «Повторить» — сразу: сдвинутые сроки и гаранта надо видеть
   const [more, setMore] = useState(!!again)
   const [error, setErrorText] = useState('')
   // Отказ проверки — раскрыть «Ещё условия»: причина (гарант, сроки, кэф) может быть там
@@ -314,7 +314,7 @@ export function NewOffer({
   return (
     <div className="card event-form offer-form">
       {head}
-      {again && <p className="hint">Повтор торга, который не состоялся: условия те же, сроки — от сейчас. Можно поправить до отправки.</p>}
+      {again && <p className="hint">Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.</p>}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css): слева — короткая
           форма, справа — «Ещё условия» */}
