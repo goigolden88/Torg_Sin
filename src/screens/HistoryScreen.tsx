@@ -1,6 +1,7 @@
-// Экран «История» комнаты (Р-11, этап 5): сверху «Итоги» — участники по убыванию итога по окончательным
-// событиям и пари (свод расчёта из ответа комнаты; свода нет — блока нет); под ними — свёрнутой строкой
-// «График итогов» (Р-57, TotalsChart; меньше двух окончательных споров — строки нет); ниже — прошедшие события, пари,
+// Экран «История» комнаты (Р-11, этап 5): сверху выбор «Квартал · Год · Всё время» (Р-59, Seasons) и «Итоги» —
+// участники по убыванию итога по окончательным событиям и пари (за всё время — свод расчёта из ответа комнаты,
+// свода нет — блока нет; за квартал и год — из точек графика); под ними — свёрнутыми строками «График итогов»
+// (Р-57, TotalsChart; меньше двух окончательных споров — строки нет) и «Победители кварталов»; ниже — прошедшие события, пари,
 // лоты и выборы, новое сверху: условие, исход, мой результат, дата. Переключатель «Все / С моим участием».
 // Нажатие — тот же экран события, пари, лота или выбора; «Назад» с него ведёт сюда. Что прошедшее — historyParts (с тестами).
 // Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное. В самом низу — «Участники:
@@ -15,11 +16,26 @@ import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, typ
 import { BackLink, useEscape } from './BackLink'
 import { choiceHref } from './choiceParts'
 import { eventHref } from './eventParts'
-import { historyItems, KIND_LABEL, myResultText, onlyMine, totalsSeries, type HistoryItem } from './historyParts'
+import { historyItems, KIND_LABEL, myResultText, onlyMine, totalsSeries, type HistoryItem, type TotalsPoint } from './historyParts'
 import { Leaders } from './Leaders'
 import { lotHref } from './lotParts'
 import { lifeItems } from './memberParts'
 import { offerHref } from './offerParts'
+import {
+  defaultPeriod,
+  NO_SEASON,
+  PERIOD_KINDS,
+  periodPoints,
+  periodText,
+  periodTotals,
+  quarterOf,
+  seasonResults,
+  winnersText,
+  yearOf,
+  type MemberTotal,
+  type PeriodKind,
+  type SeasonResult,
+} from './seasonParts'
 import { TotalsChart } from './TotalsChart'
 import { useRoom, useServerNow } from './useRoom'
 
@@ -43,8 +59,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
       <BackLink href={back} />
       <h2 className="room-title">История — {room.name}</h2>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
-      <Totals room={room} />
-      <TotalsFold room={room} now={now} />
+      <Seasons room={room} now={now} ready={clock !== null || sync.state === 'fail'} />
       <section className="history-list" aria-label="Прошедшее">
         <h3>Прошедшие события, пари, лоты и выборы</h3>
         {all.length === 0 ? (
@@ -142,17 +157,85 @@ function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
   )
 }
 
-// «Итоги»: участники по убыванию итога — общий список с «Расчётом» (Leaders, #195): место, имя (свой —
-// пометкой «вы»), итог с основанием; свода нет — блока нет
-function Totals({ room }: { room: SavedRoom }) {
+// Сезоны (Р-59): выбор «Квартал · Год · Всё время» (окончательных споров в комнате нет — без него), «Итоги» и
+// график за выбранное, победители законченных кварталов. Выбор при открытии — defaultPeriod, один раз; дальше
+// меняет только человек. ready — время сервера известно (или связи нет): до первого ответа часы телефона и
+// старая копия могли бы выбрать не тот период, поэтому вместо «Итогов» — «Загружаю итоги…»
+function Seasons({ room, now, ready }: { room: SavedRoom; now: number; ready: boolean }) {
+  const [chosen, setChosen] = useState<PeriodKind | null>(null)
+  const points = totalsSeries(room, savedEvents(room), savedOffers(room), now, savedLots(room), savedChoices(room))
   const settlement = savedSettlement(room)
-  if (!settlement) return null
+  const total = settlement?.members ?? null
+  if (points.length === 0) return total && <Totals room={room} members={total} />
+  if (chosen === null && !ready) return <p className="hint">Загружаю итоги…</p>
+  const kind = chosen ?? defaultPeriod(points, now)
+  if (chosen === null) setChosen(kind)
+
+  const period = kind === 'quarter' ? quarterOf(now) : kind === 'year' ? yearOf(now) : null
+  const shown = period ? periodPoints(room, points, period) : points
+  const members = period ? periodTotals(shown) : total
+  return (
+    <>
+      <div className="season-pick">
+        <div className="seg" role="group" aria-label="Итоги за">
+          {PERIOD_KINDS.map((p) => (
+            <button key={p.kind} className="seg-button" type="button" aria-pressed={p.kind === kind} onClick={() => setChosen(p.kind)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <p className="hint">{periodText(kind, now)}</p>
+      </div>
+      {members && <Totals room={room} members={members} none={kind === 'all' ? undefined : NO_SEASON[kind]} />}
+      <TotalsFold room={room} points={shown} period={period ? period.title : 'all'} />
+      <Winners room={room} results={seasonResults(room, points, now)} />
+    </>
+  )
+}
+
+// «Итоги»: участники по убыванию итога — общий список с «Расчётом» (Leaders, #195): место, имя (свой —
+// пометкой «вы»), итог с основанием. За всё время — из свода (свода нет — блока нет), за квартал и год — из
+// точек графика; споров за период нет — вместо списка none
+function Totals({ room, members, none }: { room: SavedRoom; members: readonly MemberTotal[]; none?: string }) {
   return (
     <section className="history-totals" aria-label="Итоги">
       <h3>Итоги</h3>
-      <p className="hint">По окончательным событиям и пари</p>
-      <Leaders room={room} settlement={settlement} />
+      {members.length === 0 && none ? (
+        <p className="empty">{none}</p>
+      ) : (
+        <>
+          <p className="hint">По окончательным событиям и пари</p>
+          <Leaders room={room} members={members} />
+        </>
+      )}
     </section>
+  )
+}
+
+// «Победители кварталов» (Р-59): свёрнутой строкой под графиком — законченные кварталы, новые сверху; нет ни
+// одного со спорами — строки нет
+function Winners({ room, results }: { room: SavedRoom; results: readonly SeasonResult[] }) {
+  const [open, setOpen] = useState(false)
+  if (results.length === 0) return null
+  return (
+    <details className="totals-fold season-winners" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="more-toggle">
+        <span className="more-toggle-text">
+          Победители кварталов
+          <span className="hint">кварталов со спорами — {results.length}</span>
+        </span>
+        <span className="more-toggle-mark" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </summary>
+      <ul className="season-list">
+        {results.map((r) => (
+          <li key={r.quarter.from}>
+            <strong>{r.quarter.title}</strong> — {winnersText(room, r.winners)}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
@@ -160,10 +243,10 @@ function Totals({ room }: { room: SavedRoom }) {
 const WIDE = '(min-width: 600px)'
 
 // «График итогов» (Р-57): свёрнутой строкой под «Итогами» — на телефоне свёрнут, шире развёрнут; меньше
-// двух окончательных споров, изменивших итоги, — строки нет. Точки — totalsSeries (historyParts)
-function TotalsFold({ room, now }: { room: SavedRoom; now: number }) {
+// двух окончательных споров, изменивших итоги, за период — строки нет. Точки — totalsSeries (historyParts), за
+// квартал и год — periodPoints (seasonParts). period — что выбрано: сменили — график начат заново
+function TotalsFold({ room, points, period }: { room: SavedRoom; points: readonly TotalsPoint[]; period: string }) {
   const [open, setOpen] = useState(() => window.matchMedia(WIDE).matches)
-  const points = totalsSeries(room, savedEvents(room), savedOffers(room), now, savedLots(room), savedChoices(room))
   if (points.length < 2) return null
   return (
     <details className="totals-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -177,7 +260,7 @@ function TotalsFold({ room, now }: { room: SavedRoom; now: number }) {
         </span>
       </summary>
       {/* Свёрнут — рисунка нет: подписи меряются только на видимом */}
-      {open && <TotalsChart room={room} points={points} />}
+      {open && <TotalsChart key={period} room={room} points={points} />}
     </details>
   )
 }

@@ -30,7 +30,8 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
   console.log(`История, восемь участников, ${size.width} px`)
   if (LONG.length !== 30) throw new Error(`Длинное имя — ${LONG.length} знаков, а нужно 30`)
   const HOUR = 60 * 60 * 1000
-  let shift = 0
+  // Часы сервера — середина квартала: на его границе три пула попали бы в разные сезоны (Р-59)
+  let shift = Date.UTC(2026, 10, 15, 9) - Date.now()
   const server = await startServer({ file: ':memory:', password: PASSWORD, port: 0, now: () => Date.now() + shift })
   try {
     const room = await api<{ roomId: string; invite: string; key: string }>(server, '/rooms', '', {

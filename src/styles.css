@@ -2551,6 +2551,44 @@ h3 {
   margin-top: 1rem;
 }
 
+/* Сезоны (Р-59): «Квартал · Год · Всё время» над «Итогами» — три кнопки в строку и на 320 px, ширина по
+   надписям, длинная переносится по слову; от 600 px — не во всю ширину экрана */
+.season-pick {
+  margin-top: 0.5rem;
+}
+
+.season-pick .seg {
+  grid-auto-columns: auto;
+}
+
+.season-pick .hint {
+  margin: 0;
+}
+
+@media (min-width: 600px) {
+  .season-pick .seg {
+    max-width: 30rem;
+  }
+}
+
+/* «Победители кварталов» — раскрытая строка: квартал и победители с основанием */
+.season-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.season-list li {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  overflow-wrap: break-word; /* имя до 30 знаков без пробелов */
+}
+
 /* «График итогов» (Р-57): свёрнутой строкой под «Итогами» (вид — как «Ещё условия» пари), внутри —
    рисунок как у вероятности (.chart-frame): слева итоги по высоте, рисунок по ширине, справа подписи в
    конце линий — имя и итог, цветной чертой линии слева; отступ подписи сверху — от замера (TotalsChart),
