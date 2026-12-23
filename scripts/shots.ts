@@ -56,6 +56,7 @@ import { feed } from './shots/feed.ts'
 import { feedback } from './shots/feedback.ts'
 import { help } from './shots/help.ts'
 import { history } from './shots/history.ts'
+import { historyMany } from './shots/history-many.ts'
 import { host } from './shots/host.ts'
 import { known } from './shots/known.ts'
 import { layout } from './shots/layout.ts'
@@ -261,6 +262,11 @@ const SCENARIOS: Scenario[] = [
     name: 'history',
     about: '«История»: пусто, число у вкладки «История» и прошедшее внизу ленты, итоги и прошедшее, «С моим участием», «Назад» из пари (120–123)',
     perSize: (c, size) => history(c.cdp, size, c.startServer),
+  },
+  {
+    name: 'history-many',
+    about: '«График итогов» в комнате из восьми: семь подписей и серая линия, длинное имя, почти равные итоги, подсказка; на телефоне — и на 320 px (122b)',
+    perSize: (c, size) => historyMany(c.cdp, size, c.startServer),
   },
   { name: 'backup', about: '«Скачать копию комнаты»: кнопка, файл, сервер не отдал копию (124–126)', perSize: (c, size) => backup(c.cdp, size, c.startServer) },
   {

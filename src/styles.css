@@ -2601,6 +2601,7 @@ h3 {
 .totals-end {
   display: flex;
   flex-direction: column;
+  max-width: 100%; /* не шире столбца: длинное имя без пробелов переносится, а не уходит за край (#216) */
   margin: 0;
   padding-left: 0.4rem;
   border-left: 3px solid var(--c);
