@@ -5,7 +5,8 @@ import { api, Device, fits, PASSWORD, pickPoint, SITE, sleep, type Cdp, type Ser
 // согласием всех, окончательно сразу. Аня (вы) — четвёртая из восьми; у второго — имя в 30 знаков без
 // пробелов; итоги почти равны у двух первых и у двух последних. Проверки — на ширине прогона, на телефоне
 // ещё и на 320 px: семь подписей (три первых, три последних и своя), одна серая линия, одна своя; подписи не
-// наезжают, не выходят за рисунок и за край окна, имя и сумма — как в «Итогах»; подсказка точки — целиком
+// наезжают, не выходят за рисунок и за край окна, имя и сумма — как в «Итогах»; подсказка точки — целиком.
+// Длинное имя в «Итогах» и в том же списке «Расчёта» — внутри строки и не на сумме
 const LONG = 'АлександрийКонстантинопольский' // 30 знаков — MAX_MEMBER_NAME (src/rules/room.ts), длиннее сервер не примет
 const NAMES = ['Аня', 'Боря', 'Вера', LONG, 'Гена', 'Даша', 'Егор', 'Женя']
 
@@ -140,8 +141,37 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
       )
       const scroll = await host.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
       if (scroll > 0) bad.push(`с подсказкой — прокрутка вбок ${scroll} px`)
+      bad.push(...(await names('.history-totals')))
       await host.shot('122b-grafik-itogov-vosem')
       return bad.map((b) => `${where}: ${b}`)
+    }
+
+    // Общий список «место · имя · итог» (Leaders): имя — внутри своей строки и не на сумме, текст — вместе с рамкой
+    const names = (list: string) =>
+      host.eval<string[]>(`(() => {
+        const bad = []
+        const rows = [...document.querySelectorAll(${JSON.stringify(list)} + ' .lead-row')]
+        if (rows.length !== 8) bad.push('строк с именами — ' + rows.length + ', а нужно 8')
+        for (const row of rows) {
+          const name = row.querySelector('.lead-name')
+          const range = document.createRange()
+          range.selectNodeContents(name)
+          const right = Math.max(...[...range.getClientRects()].map((r) => r.right))
+          const box = row.getBoundingClientRect()
+          const total = row.querySelector('.lead-total').getBoundingClientRect()
+          const at = ' «' + name.innerText.replace(/\\s+/g, ' ').trim() + '»'
+          if (right > total.left + 0.5) bad.push('имя на сумме:' + at)
+          if (total.right > box.right + 0.5 || box.right > innerWidth + 0.5) bad.push('строка за краем:' + at)
+        }
+        return bad
+      })()`)
+
+    // «Расчёт»: тот же список с тем же именем. Прокрутку всей страницы здесь не меряем: на 320 px её даёт
+    // длинное имя в карточке «Кто кому» (.party-who) — вне #216
+    const checkSettle = async (width: number) => {
+      const bad = await names('.settle-all')
+      await host.shot('122c-raschet-vosem')
+      return bad.map((b) => `Расчёт, восемь участников, на ${width} px: ${b}`)
     }
 
     // Огрехи — со всех ширин сразу
@@ -149,6 +179,15 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
     if (size.width < 600) {
       await host.resize({ name: '320', width: 320, height: 700 })
       bad.push(...(await check(320)))
+      await host.resize(size)
+    }
+    await host.goto(`${SITE}#/room/${room.roomId}/settle`)
+    await host.waitIn('.settle-all .lead-row', '₽')
+    await host.eval('document.fonts.ready.then(() => true)')
+    bad.push(...(await checkSettle(size.width)))
+    if (size.width < 600) {
+      await host.resize({ name: '320', width: 320, height: 700 })
+      bad.push(...(await checkSettle(320)))
       await host.resize(size)
     }
     if (bad.length > 0) throw new Error(bad.join('\n'))
