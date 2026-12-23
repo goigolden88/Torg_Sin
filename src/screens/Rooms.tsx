@@ -24,6 +24,7 @@ import { JoinRoom } from './JoinRoom'
 import { lotHref } from './lotParts'
 import { LotScreen } from './LotScreen'
 import { closedLast, roomClosed } from './memberParts'
+import { MemberScreen } from './MemberScreen'
 import type { DisputeKind } from './disputeParts'
 import { NewDispute } from './NewDispute'
 import { offerHref } from './offerParts'
@@ -37,6 +38,7 @@ import { Summary } from './Summary'
 import { copyNote } from './summaryParts'
 import { roomClock } from './useRoom'
 import type { SavedRooms } from './useSavedRooms'
+import type { CardFrom } from './versusParts'
 
 export type RoomsView =
   | { kind: 'list' }
@@ -51,6 +53,7 @@ export type RoomsView =
   | { kind: 'choice'; id: string; choice: string } // выбор комнаты id (Р-39)
   | { kind: 'settle'; id: string } // «Расчёт» комнаты id
   | { kind: 'history'; id: string } // «История» комнаты id
+  | { kind: 'member'; id: string; member: string; from: CardFrom } // карточка участника (Р-60); from — куда «Назад»
   | { kind: 'join'; link: InviteLink } // по ссылке-приглашению
   | { kind: 'device'; link: DeviceLink } // по ссылке для другого устройства
   | { kind: 'bad-link'; text: string } // ссылка не разобралась
@@ -70,12 +73,13 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
     view.kind === 'choice' ||
     view.kind === 'new-dispute' ||
     view.kind === 'settle' ||
-    view.kind === 'history'
+    view.kind === 'history' ||
+    view.kind === 'member'
   const inRoom = view.kind === 'room' || wide
   const openId = openRoomId(view)
   const open = rooms?.find((r) => r.id === openId)
-  // Событие, пари, лот, выбор, их формы, «Расчёт» и «История» (.wide) — «Назад» ведёт в комнату и виден и на
-  // компьютере; у самой комнаты и форм входа на компьютере «Назад» не нужен — комнаты в меню слева
+  // Событие, пари, лот, выбор, их формы, «Расчёт», «История» и карточка участника (.wide) — «Назад» виден и на
+  // компьютере и ведёт в комнату (с карточки — откуда пришли); у самой комнаты и форм входа на компьютере «Назад» не нужен — комнаты в меню слева
 
   // «Сейчас» устройства для «Сводки» и свежести копий: экран перерисовывается при каждом обновлении
   // комнат, отдельного опроса нет (Р-50)
@@ -179,6 +183,8 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
               <SettleScreen key={open.id} room={open} onUpdate={upsert} />
             ) : view.kind === 'history' ? (
               <HistoryScreen key={open.id} room={open} onUpdate={upsert} />
+            ) : view.kind === 'member' ? (
+              <MemberScreen key={open.id + '/' + view.member} room={open} memberId={view.member} from={view.from} onUpdate={upsert} />
             ) : (
               <RoomView key={open.id} room={open} tab={view.kind === 'room' && view.tab === 'members' ? 'members' : 'feed'} onUpdate={upsert} onLeft={remove} />
             )

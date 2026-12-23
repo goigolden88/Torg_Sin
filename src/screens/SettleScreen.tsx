@@ -424,7 +424,7 @@ function Members({ room, settlement, points }: { room: SavedRoom; settlement: Se
   return (
     <section className="payouts-box" aria-label="Участники по итогу">
       <h3>Участники по итогу</h3>
-      <Leaders room={room} members={settlement.members} />
+      <Leaders room={room} members={settlement.members} from="settle" />
       <Fold title={points ? 'Подробно: ждёт, в игре' : 'Подробно: ждёт, в игре, баланс'}>
         <MembersTable room={room} settlement={settlement} points={points} />
       </Fold>

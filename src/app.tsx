@@ -14,6 +14,7 @@ import { openRoomId, Rooms, type RoomsView } from './screens/Rooms'
 import { Settings } from './screens/Settings'
 import { useNews } from './screens/useNews'
 import { useSavedRooms } from './screens/useSavedRooms'
+import { cardFrom } from './screens/versusParts'
 import { getNavCollapsed, setNavCollapsed } from './settings'
 
 type Route =
@@ -35,7 +36,8 @@ const BAD_DEVICE = 'Ссылка для другого устройства не
 // …/choice/new открывают его с нужным видом);
 // #/room/<номер>/event/<номер события> — событие, #/room/<номер>/offer/<номер пари> — пари,
 // #/room/<номер>/lot/<номер лота> — лот, #/room/<номер>/choice/<номер выбора> — выбор;
-// #/room/<номер>/settle — «Расчёт»; #/room/<номер>/history — «История»; #/join/<номер>/<токен>[?server=…] — ссылка-приглашение, #/device/<номер>/<токен>[?server=…] —
+// #/room/<номер>/settle — «Расчёт»; #/room/<номер>/history — «История»;
+// #/room/<номер>/member/<участник>[?from=…] — карточка участника (Р-60); #/join/<номер>/<токен>[?server=…] — ссылка-приглашение, #/device/<номер>/<токен>[?server=…] —
 // ссылка для другого устройства (src/rules/link.ts)
 function routeFromHash(): Route {
   const hash = location.hash
@@ -68,6 +70,9 @@ function routeFromHash(): Route {
   // #/room/<номер>/history — «История»: прошедшие события и пари, итоги участников
   const history = /^#\/room\/([^/?]+)\/history$/.exec(hash)
   if (history) return { tab: 'rooms', view: { kind: 'history', id: decodeURIComponent(history[1]) } }
+  // #/room/<номер>/member/<участник> — карточка участника (Р-60); ?from= — откуда открыли, туда ведёт «Назад»
+  const member = /^#\/room\/([^/?]+)\/member\/([^/?]+)(?:\?from=([^&]*))?$/.exec(hash)
+  if (member) return { tab: 'rooms', view: { kind: 'member', id: decodeURIComponent(member[1]), member: decodeURIComponent(member[2]), from: cardFrom(member[3]) } }
   // «Новый спор» (#172): #/room/<номер>/new и старые адреса видов …/event|offer|lot|choice/new[?repeat=…] —
   // одна форма, вид — по адресу (disputeParts)
   const fresh = newDisputeRoute(hash)
