@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, FEED, PASSWORD, pickSide, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, fits, PASSWORD, pickSide, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Выбор» (#123, Р-39; устройством пула — #171). Свой запасной сервер с подставными часами: фазы — сдвигом
 // часов. Комната «Дача»: Аня — ведущая, Боря, Вера, Гена (выдуманные); на устройства Ани, Веры и Гены —
@@ -7,7 +7,9 @@ import { api, confirmTwice, Device, FEED, PASSWORD, pickSide, SITE, ticketInView
 // сдвигом часов: Боря 400 ₽ в Карелию (через сервер) — лидер Карелия; Вера 500 ₽ в Ладогу (из билета) —
 // лидер сменился; Гена 300 ₽ в Ладогу (через сервер); вклады — с фильтром и порядком. Конец — победила Ладога:
 // Вера и Гена должны Ане, Боря не платит. Выбор 2 «Что заказываем?» — через сервер у Бори: Вера и Гена
-// вкладывают поровну — ничья, продления, жребий сервера. «Расчёт» — долги по выбору, «История» — итоги
+// вкладывают поровну — ничья, продления, жребий сервера. «Расчёт» — долги по выбору, «История» — итоги.
+// «Повторить» (Р-58, #215) — у Веры, не автора: выбор 3 «Что берём на шашлыки?» — 10 вариантов, два добавили Вера и
+// Гена, получатель — Боря, «касса», не состоялся; форма заполнена, начат новый выбор
 export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Выбор, ${size.width} px`)
   const MINUTE = 60 * 1000
@@ -223,6 +225,83 @@ export async function choices(cdp: Cdp, size: Size, startServer: ServerModule['s
     await anyaPhone.waitIn('section[aria-label="Прошедшее"]', '+800 ₽')
     await noScroll(anyaPhone, '«История» с выбором')
     await anyaPhone.shot('177-vybor-istoriya')
+
+    // «Повторить» прошедший выбор (Р-58, #215) — любому участнику: у Веры (не автор) на решённом
+    const NOTE = 'Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.'
+    const repeatTall = async (where: string) => {
+      await veraPhone.waitText('Повторить')
+      const height = await veraPhone.eval<number>(
+        `[...document.querySelectorAll('a.button')].find((b) => b.offsetParent !== null && b.innerText.trim() === 'Повторить')?.getBoundingClientRect().height ?? 0`,
+      )
+      if (height < 44) throw new Error(`${where} на ${size.width} px: «Повторить» — ${height} px, а нужно не ниже 44`)
+    }
+    // Замер на ширинах от 320 px: без прокрутки вбок, надписи и кнопки влезают
+    const measure = async (where: string) => {
+      for (const width of size.width < 600 ? [320, 360] : [768, 1024, 1920]) {
+        await veraPhone.resize({ name: String(width), width, height: 800 })
+        const scroll = await veraPhone.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        if (scroll > 0) throw new Error(`${where} на ${width} px: прокрутка вбок ${scroll} px`)
+        const bad = await veraPhone.eval<string[]>(fits('.choice .button, .event-form .button, .event-form > .hint, .event-form .field > span, .event-form .chip', '.event-form .row'))
+        if (bad.length > 0) throw new Error(`${where} на ${width} px: ${bad.join('; ')}`)
+      }
+      await veraPhone.resize(size)
+    }
+    await veraPhone.goto(choiceHref(trip))
+    await veraPhone.waitIn('.event-basis', 'победил „Ладога“ — 800 ₽')
+    await repeatTall('Решённый выбор')
+    await noScroll(veraPhone, 'Выбор с «Повторить»')
+    await veraPhone.shot('178-vybor-povtorit-knopka')
+    await measure('Выбор с «Повторить»')
+
+    // Выбор 3 — 10 вариантов, из них два — от Веры и Гены; фазы — по 11 минут; вкладов нет — не состоялся
+    const own = ['Шашлык из свиной шеи', 'Куриные крылья в медовом маринаде', 'Рыба', 'Овощи на решётке с травами и маслом', 'Люля-кебаб', 'Колбаски', 'Грибы', 'Картошка в углях']
+    const base = now()
+    const { choice: grill } = await api<{ choice: { id: string } }>(server, `${rooms}/choices`, borya.key, {
+      question: 'Что берём на шашлыки?',
+      options: own,
+      recipient: borya.memberId,
+      cashbox: true,
+      optionsUntil: base + 11 * MINUTE,
+      closesAt: base + 22 * MINUTE,
+    })
+    await api(server, `${rooms}/choices/${grill.id}/option`, vera.key, { title: 'Кукуруза' })
+    await api(server, `${rooms}/choices/${grill.id}/option`, gena.key, { title: 'Стейки из мраморной говядины' })
+    await veraPhone.goto(choiceHref(grill.id))
+    await veraPhone.waitIn('.event-main', 'варианты до')
+    if ((await visible(veraPhone)).includes('Повторить')) throw new Error('«Повторить» у выбора, который ещё идёт')
+    shift += 23 * MINUTE
+    await repeatTall('Не состоявшийся выбор')
+    await veraPhone.press('Повторить')
+    await veraPhone.waitText(NOTE)
+    const form = await veraPhone.eval<{ question: string; options: string[]; recipient: string; cashbox: boolean; times: string[] }>(`({
+      question: document.querySelector('.choice-form textarea').value,
+      options: [...document.querySelectorAll('.choice-options-field input')].map((i) => i.value),
+      recipient: document.querySelector('input[name="choice-recipient"]:checked')?.closest('label').innerText.trim() ?? '',
+      cashbox: document.querySelector('.choice-form .check input').checked,
+      times: [...document.querySelectorAll('.choice-form input[type="datetime-local"]')].map((i) => i.value),
+    })`)
+    const { times, ...rest } = form
+    const want = { question: 'Что берём на шашлыки?', options: [...own, 'Кукуруза', 'Стейки из мраморной говядины'], recipient: 'Боря', cashbox: true }
+    if (JSON.stringify(rest) !== JSON.stringify(want)) throw new Error(`«Повторить» выбор: ${JSON.stringify(rest)}, а ждали ${JSON.stringify(want)}`)
+    // Варианты — 11 минут стали 15, вклады — те же 11
+    const [until, closes] = times.map((t) => new Date(t).getTime())
+    if (Math.abs(until - now() - 15 * MINUTE) > 2 * MINUTE || closes - until !== 11 * MINUTE) throw new Error('«Повторить» выбор: сроки ' + times.join(', '))
+    await noScroll(veraPhone, 'Форма «Повторить» выбора')
+    await veraPhone.shot('179-vybor-povtorit-forma')
+    await measure('Форма «Повторить» выбора с 10 вариантами')
+    // Начать — новый выбор: фаза вариантов, «Повторить» у него нет
+    await veraPhone.press('Начать')
+    await veraPhone.waitIn(MODAL, 'Получатель — Боря (касса)')
+    await confirmTwice(veraPhone, 'тогда появятся суммы')
+    if ((await visible(veraPhone)).includes('Повторить')) throw new Error('«Повторить» у только что начатого выбора')
+    const grills = (await serverChoices()).filter((c) => c.question === want.question)
+    if (grills.length !== 2 || grills.some((c) => c.options.length !== 10)) throw new Error('Повторённый выбор на сервере: ' + JSON.stringify(grills))
+    // Выбор на устройстве не нашёлся — форма пустая
+    await veraPhone.goto(`${SITE}#/room/${room.roomId}/choice/new?repeat=net-takogo`)
+    await veraPhone.waitText('Выбор — вклады в варианты, побеждает большая сумма')
+    if ((await veraPhone.value('.choice-form textarea')) !== '' || (await veraPhone.eval<boolean>(`document.body.innerText.includes(${JSON.stringify(NOTE)})`))) {
+      throw new Error('Повтор выбора, которого нет: форма не пустая')
+    }
 
     const final = await serverChoices()
     const of = (id: string) => final.find((c) => c.id === id)
