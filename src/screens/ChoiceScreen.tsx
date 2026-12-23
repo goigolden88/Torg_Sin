@@ -10,7 +10,7 @@
 // (checkChoiceStake: только в один вариант — докладывать в свой). Каждое действие — окном подтверждения с
 // синхронным замком и номером запроса (Р-13). Состояние — с сервера раз в 5 с (useRoom); нет связи —
 // последнее известное, действия закрыты. Ниже (до 1280 px) — список выборов комнаты (ChoiceList). Прошедший
-// выбор — «Назад» в «Историю»
+// выбор — «Назад» в «Историю» и «Повторить» (Р-58) любому, кому можно начинать новое: форма с теми же условиями
 import { useCallback, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { addChoiceOption, stakeChoice, type Result } from '../api'
 import type { ChatNews } from '../rules/chat'
@@ -55,6 +55,7 @@ import {
   winnerLine,
 } from './choiceParts'
 import { ChatButton } from './ChatButton'
+import { repeatChoiceHref } from './disputeParts'
 import { money, nameOf } from './eventParts'
 import { historyHref } from './historyParts'
 import { mayCallChat, mayStartNew } from './memberParts'
@@ -94,7 +95,8 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
   const [sort, setSort] = useState<BetSort>('new')
   const busy = useRef(false) // идёт запрос — окно не закрывается
   // Прошедший выбор живёт в «Истории» — «Назад» туда; идущий — в комнату
-  const back = choice && choicePastNow(choice, now) !== null ? historyHref(room.id) : '#/room/' + room.id
+  const past = !!choice && choicePastNow(choice, now) !== null
+  const back = past ?historyHref(room.id) : '#/room/' + room.id
 
   useEscape(
     useCallback(() => {
@@ -121,8 +123,10 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
   const out = choiceOutcomeOf(c, now)
   const croom = choiceRoomOf(room)
   // Правила: с пустым названием отказ — «нужно название», значит, остальное разрешено
-  // Помеченный «выбыл» (Р-41) вариантов не добавляет и не вкладывает; в закрытой комнате (Р-43) — никто
+  // Помеченный «выбыл» (Р-41) вариантов не добавляет, не вкладывает и не повторяет; в закрытой комнате (Р-43) — никто
   const dropped = !mayStartNew(room)
+  // «Повторить» (Р-58) — переход к форме: связь ему не нужна
+  const mayRepeat = past && !dropped
   const mayAdd = !dropped && checkChoiceOption(state, me, null, croom, now) === NEED_OPTION && c.options.length < MAX_CHOICE_OPTIONS
   const stakeable = dropped ? [] : c.options.filter((o) => checkChoiceStake(state, me, o.id, 1, croom, now) === null)
   const mine = myOption(c, me)
@@ -216,6 +220,13 @@ export function ChoiceScreen({ room, choiceId, onUpdate }: { room: SavedRoom; ch
           )}
         </div>
 
+        {mayRepeat && (
+          <div className="row">
+            <a className="button" href={repeatChoiceHref(room.id, c.id)}>
+              Повторить
+            </a>
+          </div>
+        )}
         {mayCallChat(room) && <ChatButton room={room} screen={{ kind: 'choice', id: c.id }} news={choiceNews(c, out.status, out.winner)} />}
         <ChoiceList room={room} clock={clock} current={c.id} />
       </div>

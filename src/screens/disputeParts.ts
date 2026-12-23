@@ -1,13 +1,14 @@
 // «Новый спор» (Р-50, #172): одна форма на четыре вида — вид переключателем «Пул · Пари · Лот · Выбор» вверху.
-// Адрес — #/room/<номер>/new (вид — пул); старые адреса видов (…/event/new[?repeat=…],
-// …/offer/new[?repeat=…], …/lot/new, …/choice/new) открывают ту же форму с нужным видом: ссылки и «Повторить»
-// пула и пари (Р-58) не ломаются. Здесь же — чем заполнить форму повторённого пула. Чистые функции без DOM —
-// с тестами (disputeParts.test.ts)
+// Адрес — #/room/<номер>/new (вид — пул); старые адреса видов (…/event|offer|lot|choice/new[?repeat=…])
+// открывают ту же форму с нужным видом: ссылки и «Повторить» (Р-58) не ломаются. Здесь же — чем заполнить
+// форму повторённого пула, лота и выбора (пари — offerParts). Чистые функции без DOM — с тестами
+// (disputeParts.test.ts)
+import { AUCTION_MAX } from '../rules/auction'
 import { OTHER, yesNoOutcomes } from '../rules/event'
-import type { EventView } from '../rules/protocol'
+import type { ChoiceView, EventView, LotView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import { inPlayMember } from './memberParts'
-import { repeatTimes } from './offerParts'
+import { REPEAT_AUCTION_MIN, repeatAuctionTimes, repeatTimes } from './offerParts'
 
 export type DisputeKind = 'event' | 'offer' | 'lot' | 'choice'
 
@@ -26,23 +27,32 @@ export function newDisputeHref(roomId: string): string {
 
 export type NewDisputeRoute = { id: string; dispute: DisputeKind; repeat?: string }
 
-// Адрес → «Новый спор» с видом; не он — null. repeat — «Повторить» прошедший спор (Р-58; у пула и пари)
+// Адрес → «Новый спор» с видом; не он — null. repeat — «Повторить» прошедший спор того же вида (Р-58)
 export function newDisputeRoute(hash: string): NewDisputeRoute | null {
   const plain = /^#\/room\/([^/?]+)\/new$/.exec(hash)
   if (plain) return { id: decodeURIComponent(plain[1]), dispute: 'event' }
-  const repeat = /^#\/room\/([^/?]+)\/(event|offer)\/new\?repeat=([^/?&]+)$/.exec(hash)
+  const repeat = /^#\/room\/([^/?]+)\/(event|offer|lot|choice)\/new\?repeat=([^/?&]+)$/.exec(hash)
   if (repeat) return { id: decodeURIComponent(repeat[1]), dispute: repeat[2] as DisputeKind, repeat: decodeURIComponent(repeat[3]) }
   const old = /^#\/room\/([^/?]+)\/(event|offer|lot|choice)\/new$/.exec(hash)
   if (old) return { id: decodeURIComponent(old[1]), dispute: old[2] as DisputeKind }
   return null
 }
 
-// Подсказка вверху формы «Повторить» (Р-58) — одна у пула и пари
+// Подсказка вверху формы «Повторить» (Р-58) — одна у всех видов
 export const REPEAT_NOTE = 'Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.'
 
 // «Повторить» прошедший пул (Р-58): «Новый спор», вид «Пул», с условиями события eventId
 export function repeatEventHref(roomId: string, eventId: string): string {
   return `#/room/${roomId}/event/new?repeat=${encodeURIComponent(eventId)}`
+}
+
+// То же у лота и выбора: вид «Лот» с условиями лота lotId, вид «Выбор» — выбора choiceId
+export function repeatLotHref(roomId: string, lotId: string): string {
+  return `#/room/${roomId}/lot/new?repeat=${encodeURIComponent(lotId)}`
+}
+
+export function repeatChoiceHref(roomId: string, choiceId: string): string {
+  return `#/room/${roomId}/choice/new?repeat=${encodeURIComponent(choiceId)}`
 }
 
 // Форма «Повторить» пула (Р-58) — одна для всех, кто нажал: условие, «как проверяем», исходы в прежнем порядке
@@ -66,5 +76,52 @@ export function repeatEventForm(room: Pick<SavedRoom, 'members'>, e: EventView, 
     own: yesNoOutcomes(e.outcomes) ? null : own,
     subject: subject?.id ?? '',
     ...repeatTimes(e, now),
+  }
+}
+
+// Форма «Повторить» лота (Р-58) — продавцу: название, описание, старт и шаг прежние. Конец торга — та же
+// длительность, что назначили при выставлении (продления не в счёт), от «сейчас» — как у торга пари
+// (repeatAuctionTimes: вверх до минуты, не меньше 15 минут, не дальше 3 дней). Ставки не переносятся
+export type RepeatLotForm = { title: string; description: string; start: number; step: number; closesAt: number }
+export function repeatLotForm(l: LotView, now: number): RepeatLotForm {
+  const { closesAt } = repeatAuctionTimes({ at: l.at, closesAt: l.closesAt, expectedAt: l.closesAt }, now)
+  return { title: l.title, description: l.description, start: l.start, step: l.step, closesAt }
+}
+
+const MINUTE = 60 * 1000
+
+// Сроки «Повторить» у выбора (Р-58): длительности обеих фаз прежние, вверх до минуты, от «сейчас» по порядку;
+// фаза вариантов — не меньше 15 минут (тает, пока форму правят), вклады считаются от её конца. Вместе — не
+// дальше 3 дней, вниз до минуты: укорачивается фаза вариантов; ей уже некуда (15 минут) — остаток берут вклады
+export function repeatChoiceTimes(c: Pick<ChoiceView, 'at' | 'optionsUntil' | 'closesAt'>, now: number): { optionsUntil: number; closesAt: number } {
+  const up = (ms: number) => Math.ceil(ms / MINUTE) * MINUTE
+  const stakes = up(c.closesAt - c.optionsUntil)
+  const optionsUntil = up(now + Math.max(REPEAT_AUCTION_MIN, c.optionsUntil - c.at))
+  const last = Math.floor((now + AUCTION_MAX) / MINUTE) * MINUTE
+  if (optionsUntil + stakes <= last) return { optionsUntil, closesAt: optionsUntil + stakes }
+  return { optionsUntil: Math.max(up(now + REPEAT_AUCTION_MIN), last - stakes), closesAt: last }
+}
+
+// Форма «Повторить» выбора (Р-58) — одна для всех, кто нажал: вопрос, все варианты по порядку, и добавленные
+// другими (меньше двух — пустые поля до двух, как в новой форме), получатель — прежний, если в игре, иначе
+// ведущий; «касса» — подпись прежнего получателя. Вклады не переносятся
+export type RepeatChoiceForm = {
+  question: string
+  options: string[]
+  recipient: string
+  cashbox: boolean
+  optionsUntil: number
+  closesAt: number
+}
+export function repeatChoiceForm(room: Pick<SavedRoom, 'hostId' | 'members'>, c: ChoiceView, now: number): RepeatChoiceForm {
+  const options = c.options.map((o) => o.title)
+  while (options.length < 2) options.push('')
+  const same = room.members.some((m) => m.id === c.recipientId && inPlayMember(m))
+  return {
+    question: c.question,
+    options,
+    recipient: same ? c.recipientId : room.hostId,
+    cashbox: same && c.cashbox,
+    ...repeatChoiceTimes(c, now),
   }
 }

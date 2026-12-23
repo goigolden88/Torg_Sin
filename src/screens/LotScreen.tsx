@@ -12,7 +12,7 @@
 // (CourtBlock: голоса «передано» / «не передано»). Каждое действие — окном подтверждения с синхронным
 // замком и номером запроса (Р-13). Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее
 // известное, действия закрыты. Ниже (до 1280 px) — список лотов комнаты (LotList). Прошедший лот — «Назад»
-// в «Историю»
+// в «Историю», продавцу — «Повторить» (Р-58): форма нового лота с теми же условиями
 import { useCallback, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { bidLot, markLot, type LotMarkAction, type Result } from '../api'
 import { auctionLatestEnd } from '../rules/auction'
@@ -28,6 +28,7 @@ import { BetFilterBar } from './BetFilterBar'
 import type { BetFilter, BetSort } from './betParts'
 import { ChatButton } from './ChatButton'
 import { CourtBlock } from './CourtBlock'
+import { repeatLotHref } from './disputeParts'
 import { money, nameOf } from './eventParts'
 import { historyHref } from './historyParts'
 import { LotList, LotStatusLine } from './LotList'
@@ -92,7 +93,8 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
   const [sort, setSort] = useState<BetSort>('new')
   const busy = useRef(false) // идёт запрос — окно не закрывается
   // Прошедший лот живёт в «Истории» — «Назад» туда; идущий — в комнату
-  const back = lot && lotPastNow(room, lot, now) !== null ? historyHref(room.id) : '#/room/' + room.id
+  const past = !!lot && lotPastNow(room, lot, now) !== null
+  const back = past ?historyHref(room.id) : '#/room/' + room.id
 
   useEscape(
     useCallback(() => {
@@ -128,6 +130,8 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
   const mayDecline = checkDeclined(state, me, now) === null
   const mayReceive = checkReceived(state, me, now) === null
   const mayDispute = checkDisputed(state, me, now) === null
+  // «Повторить» (Р-58) — только продавцу: чужую вещь не выставить; переход к форме — связь ему не нужна
+  const mayRepeat = past && l.sellerId === me && mayStartNew(room)
   const c = lotCourt(room, l)
   const after = afterLine(room, l, now)
   const seller = nameOf(room, l.sellerId)
@@ -316,6 +320,13 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
           )}
         </div>
 
+        {mayRepeat && (
+          <div className="row">
+            <a className="button" href={repeatLotHref(room.id, l.id)}>
+              Повторить
+            </a>
+          </div>
+        )}
         {mayWithdraw && (
           <>
             <div className="row">

@@ -6,7 +6,8 @@
 // двойное нажатие и повтор после «нет связи» дают один выбор (Р-13). Отказ сервера — текстом под формой,
 // введённое остаётся. Проверка до отправки — правила (checkChoiceInput, checkChoiceTimes на часах сервера).
 // Enter отправляет, Esc — в комнату (из окна — закрывает окно). Шапка — «Новый спор» с переключателем видов
-// (head, NewDispute, #172)
+// (head, NewDispute, #172). repeat — «Повторить» прошедший выбор (Р-58): вопрос, варианты и получатель на месте,
+// обе фазы той же длительности (repeatChoiceForm)
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createChoice } from '../api'
 import { checkChoiceInput, checkChoiceTimes, MAX_CHOICE_OPTION, MAX_CHOICE_OPTIONS, NEED_CHOICE_TIMES, type ChoiceInput } from '../rules/choice'
@@ -14,24 +15,40 @@ import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
 import { MAX_EVENT_TEXT } from '../rules/event'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
-import type { SavedRoom } from '../store/db'
+import { savedChoices, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
 import { choiceHowLines, choiceHref, choiceLatestLine, choiceRoomOf } from './choiceParts'
+import { REPEAT_NOTE, repeatChoiceForm } from './disputeParts'
 import { nameOf } from './eventParts'
 import { serverTime, useRoom } from './useRoom'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
-export function NewChoice({ room, head, onUpdate }: { room: SavedRoom; head: ReactNode; onUpdate: (room: SavedRoom) => void }) {
+export function NewChoice({
+  room,
+  repeat,
+  head,
+  onUpdate,
+}: {
+  room: SavedRoom
+  repeat?: string
+  head: ReactNode
+  onUpdate: (room: SavedRoom) => void
+}) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
-  const [question, setQuestion] = useState('')
-  const [options, setOptions] = useState<string[]>(['', ''])
-  const [recipient, setRecipient] = useState(room.hostId)
-  const [cashbox, setCashbox] = useState(false)
+  // «Повторить» (Р-58): условия прошедшего выбора; выбора на устройстве нет — пустая форма
+  const [again] = useState(() => {
+    const source = repeat ? savedChoices(room).find((c) => c.id === repeat) : undefined
+    return source ? repeatChoiceForm(room, source, serverTime(clock)) : null
+  })
+  const [question, setQuestion] = useState(again?.question ?? '')
+  const [options, setOptions] = useState<string[]>(again?.options ?? ['', ''])
+  const [recipient, setRecipient] = useState(again?.recipient ?? room.hostId)
+  const [cashbox, setCashbox] = useState(again?.cashbox ?? false)
   // Подсказки сроков: варианты — через час к ровному часу, вклады — через сутки к ровному часу
-  const [optionsUntil, setOptionsUntil] = useState(() => toLocalInput(Math.ceil((Date.now() + HOUR) / HOUR) * HOUR))
-  const [closes, setCloses] = useState(() => toLocalInput(Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
+  const [optionsUntil, setOptionsUntil] = useState(() => toLocalInput(again?.optionsUntil ?? Math.ceil((Date.now() + HOUR) / HOUR) * HOUR))
+  const [closes, setCloses] = useState(() => toLocalInput(again?.closesAt ?? Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<ChoiceInput | null>(null)
   const [busy, setBusy] = useState(false)
@@ -105,6 +122,7 @@ export function NewChoice({ room, head, onUpdate }: { room: SavedRoom; head: Rea
   return (
     <div className="card event-form choice-form">
       {head}
+      {again && <p className="hint">{REPEAT_NOTE}</p>}
       <p className="hint">Компания решает, куда поехать или что купить: каждый вкладывает в свой вариант, побеждает большая сумма.</p>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}
