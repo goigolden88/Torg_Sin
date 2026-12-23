@@ -1,17 +1,17 @@
-import { api, confirmTwice, Device, EVENT_WIDTHS, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, EVENT_WIDTHS, fits, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Исход события. Свой запасной сервер с подставными часами: сдвигаем их вперёд — приём закрыт,
 // сутки на возражение прошли, 7 дней до «окончательно» — без ожидания; отсчёт на сайте — от now
 // сервера. Комната «Рыбалка»: Аня — ведущая, Боря, Вера; на устройства — ссылкой для другого
 // устройства. Три события: ведущая не ставила — решает она; ставила — голосует Вера; все на один
-// исход — «без игры»
+// исход — «без игры». Прошли — «Повторить» (Р-58): «Да / Нет» и пул со своими исходами, заведённый другим
 export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Исход события, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
   let shift = 0
   const server = await startServer({ file: ':memory:', password: PASSWORD, port: 0, now: () => Date.now() + shift })
   try {
-    const room = await api<{ roomId: string; invite: string; key: string }>(server, '/rooms', '', {
+    const room = await api<{ roomId: string; invite: string; key: string; memberId: string }>(server, '/rooms', '', {
       password: PASSWORD,
       name: 'Рыбалка',
       currency: 'RUB',
@@ -51,6 +51,10 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
       if (size.width >= 1024) await device.shotAt(EVENT_WIDTHS[2], file)
     }
 
+    // «Повторить» (Р-58, #214) — только у прошедшего
+    const REPEAT = `[...document.querySelectorAll('a.button')].find((b) => b.offsetParent !== null && b.innerText.trim() === 'Повторить')`
+    const hasRepeat = (device: Device) => device.eval<boolean>(`!!${REPEAT}`)
+
     // Событие с приёмом на 3 секунды по часам сервера и ставками
     const event = async (key: string, condition: string, check: string, bets: [string, string, number][]) => {
       const closesAt = Date.now() + shift + 3000
@@ -77,6 +81,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     // Автор (Боря) предлагает «Да» — выбор, подтверждение
     await borya.goto(pike.href)
     await borya.waitText('Исход ещё не предложен')
+    if (await hasRepeat(borya)) throw new Error('«Повторить» у пула, который ждёт исхода')
     await borya.press('Да')
     await borya.press('Предложить исход')
     await borya.waitText('На согласие или возражение у ставивших — сутки')
@@ -119,6 +124,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     if (steps.includes('Апелляция')) throw new Error('«Рыбалка»: подать апелляцию некому, а в полосе шаг «Апелляция»:\n' + steps)
     const deadline = await borya.waitIn('.outcome', 'Окончательно ')
     if (deadline.includes('если до неё нет апелляции')) throw new Error('«Рыбалка»: подать апелляцию некому, а срок — с оговоркой:\n' + deadline)
+    if (await hasRepeat(borya)) throw new Error('«Повторить» у пула, где ещё идёт неделя апелляции')
     await shotWide(borya, '28-utverzhden-vyplaty')
     await vera.waitText('Утверждён „Нет“ — ведущим')
     await position(vera, 'Утверждён „Нет“: вы поставили 500 ₽, получите 800 ₽ — итог +300 ₽')
@@ -160,6 +166,117 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     await position(borya, 'Утверждён „Нет“: вы поставили 300 ₽, получили 0 ₽ — итог −300 ₽')
     await shotWide(borya, '32-okonchatelno')
     await position(vera, 'Без игры — вам вернулось 300 ₽.')
+
+    // «Повторить» прошедший пул (Р-58, #214). Боря — автор «Да / Нет»: кнопка рядом с «Уточнить», одной высоты
+    const NOTE = 'Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.'
+    const repeatTall = async (device: Device, where: string) => {
+      const heights = await device.eval<number[]>(
+        `[...(${REPEAT}?.closest('.row').querySelectorAll('.button') ?? [])].map((b) => Math.round(b.getBoundingClientRect().height))`,
+      )
+      if (heights.length === 0 || heights.some((h) => h < 44 || h !== heights[0])) throw new Error(`${where} на ${size.width} px: ряд «Повторить» — ${heights.join(', ') || 'нет кнопки'}, а нужно не ниже 44 px и поровну`)
+    }
+    const noScroll = async (device: Device, where: string, width: number) => {
+      const scroll = await device.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+      if (scroll > 0) throw new Error(`${where} на ${width} px: прокрутка вбок ${scroll} px`)
+    }
+    type Repeated = { condition: string; check: string; mode: string; own: string[]; subject: string }
+    const repeated = async (device: Device, want: Repeated, closesAt?: number) => {
+      await device.waitText(NOTE)
+      const { closes, ...got } = await device.eval<Repeated & { closes: string }>(`(() => {
+        const chosen = (name) => document.querySelector('input[name="' + name + '"]:checked')?.closest('label').innerText.trim() ?? ''
+        const field = (label) => [...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === label)?.querySelector('input, textarea')?.value ?? ''
+        return {
+          condition: field('Условие'),
+          check: field('Как проверяем'),
+          mode: chosen('mode'),
+          own: [...document.querySelectorAll('.outcome-edit input')].map((i) => i.value),
+          subject: chosen('subject'),
+          closes: field('Приём ставок до'),
+        }
+      })()`)
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`«Повторить», ${device.name}: ${JSON.stringify(got)}, а ждали ${JSON.stringify(want)}`)
+      const at = new Date(closes).getTime()
+      if (!(at > Date.now() + shift)) throw new Error(`«Повторить», ${device.name}: «приём до» не впереди — ${closes}`)
+      if (closesAt !== undefined && at !== Math.floor(closesAt / 60000) * 60000) throw new Error(`«Повторить», ${device.name}: «приём до» — ${closes}, а ждали ${new Date(closesAt).toString()}`)
+      await noScroll(device, 'Форма «Повторить»', size.width)
+    }
+    await repeatTall(borya, 'Окончательный пул')
+    await borya.press('Повторить')
+    await repeated(borya, {
+      condition: 'Боря поймает щуку больше двух килограммов',
+      check: 'Весы на причале, фото в общий чат',
+      mode: 'Да / Нет',
+      own: [],
+      subject: 'Никто',
+    })
+
+    // Свои исходы, приём — пять суток, предмет спора — Аня; завёл Боря, повторяет Вера: сроки — через неделю
+    const DAY = 24 * HOUR
+    const first = { condition: 'На новую удочку Ани первой клюнет…', check: 'Фото улова в общий чат до вечера', outcomes: ['Щука', 'Окунь', 'Карась или другая мирная рыба'] }
+    const rodCloses = Date.now() + shift + 5 * DAY
+    const { event: rod } = await api<{ event: { id: string } }>(server, `${rooms}/events`, boryaKey, {
+      ...first,
+      closesAt: rodCloses,
+      expectedAt: rodCloses + 2 * HOUR,
+      subject: room.memberId,
+    })
+    const rodHref = `${SITE}#/room/${room.roomId}/event/${rod.id}`
+    await api(server, `${rooms}/events/${rod.id}/bets`, boryaKey, { outcome: '1', amount: 20000 })
+    await api(server, `${rooms}/events/${rod.id}/bets`, veraKey, { outcome: '2', amount: 30000 })
+    await vera.goto(rodHref)
+    await vera.waitText('Приём ставок до')
+    if (await hasRepeat(vera)) throw new Error('«Повторить» у пула, где идёт приём')
+    shift += 5 * DAY + HOUR
+    await api(server, `${rooms}/events/${rod.id}/propose`, boryaKey, { outcome: '2' })
+    await api(server, `${rooms}/events/${rod.id}/agree`, veraKey, {})
+    await vera.waitText('Окончательно.')
+    await repeatTall(vera, 'Окончательный пул со своими исходами')
+    await noScroll(vera, 'Пул с «Повторить»', size.width)
+    await vera.shot('32a-povtorit-knopka')
+    const again: Repeated = { condition: first.condition, check: first.check, mode: 'Свои варианты', own: first.outcomes, subject: 'Аня' }
+    await vera.press('Повторить')
+    await repeated(vera, again, rodCloses + 7 * DAY)
+    // Переключили вид и вернулись — форма снова с повтором
+    await vera.press('Лот')
+    await vera.waitText('Лот — торг: кто даст больше к концу')
+    if (await vera.eval<boolean>(`document.body.innerText.includes(${JSON.stringify(NOTE)})`)) throw new Error('Подсказка повтора пула — в форме лота')
+    await vera.press('Пул')
+    await repeated(vera, again, rodCloses + 7 * DAY)
+    await vera.shot('32b-povtorit-forma')
+    // Телефон — ещё и на 320 px: форма и экран пула с «Повторить» — без прокрутки вбок, надписи влезают
+    if (size.width < 600) {
+      const narrow = async (where: string) => {
+        await noScroll(vera, where, 320)
+        const bad = await vera.eval<string[]>(fits('.event .button, .event-form .button, .event-form > .hint, .outcome-edit .field > span', '.event-form .row'))
+        if (bad.length > 0) throw new Error(`${where} на 320 px: ${bad.join('; ')}`)
+      }
+      await vera.resize({ name: '320', width: 320, height: 700 })
+      await narrow('Форма «Повторить»')
+      await vera.goto(rodHref)
+      await vera.waitText('Повторить')
+      await narrow('Пул с «Повторить»')
+      await vera.press('Повторить')
+      await vera.waitText(NOTE)
+      await vera.resize(size)
+    }
+    // Отправить — новый пул: приём идёт, ставок нет, «Другое» — одно и последнее
+    await vera.press('Завести событие')
+    await vera.waitIn('.event-basis', 'Банк пока пуст')
+    const sides = await vera.eval<string[]>(`[...document.querySelectorAll('.ticket-side-title')].map((s) => s.innerText.trim())`)
+    if (sides.join('|') !== [...first.outcomes, 'Другое (ничего из перечисленного)'].join('|')) throw new Error('Повторённый пул: исходы ' + sides.join(', '))
+    if (await hasRepeat(vera)) throw new Error('«Повторить» у только что заведённого пула')
+
+    // Отменённый автором — тоже прошедший: «Повторить» есть. Событие на устройстве не нашлось — форма пустая
+    const dropped = await event(hostKey, 'К вечеру распогодится', 'Смотрим на небо в 18:00', [])
+    await api(server, `${rooms}/events/${dropped.id}/cancel`, hostKey, {})
+    await borya.goto(dropped.href)
+    await borya.waitText('отменено — ставки возвращены')
+    await repeatTall(borya, 'Отменённый пул')
+    await borya.goto(`${SITE}#/room/${room.roomId}/event/new?repeat=net-takogo`)
+    await borya.waitText('Новый спор')
+    if ((await borya.value('.event-form textarea')) !== '' || (await borya.eval<boolean>(`document.body.innerText.includes(${JSON.stringify(NOTE)})`))) {
+      throw new Error('Повтор события, которого нет: форма не пустая')
+    }
 
     // Согласие с исходом (Р-21). «Костёр»: ставили Боря и Вера, Боря предложил — у Веры «Согласны
     // 1 из 2» и кнопка; согласилась — все согласны, окончательно сразу. «Палатка»: ставили трое,

@@ -23,10 +23,12 @@ export function NewDispute({
 }) {
   const [kind, setKind] = useState(dispute)
   const head = <DisputeHead roomId={room.id} kind={kind} onKind={setKind} />
-  if (kind === 'offer') return <NewOffer room={room} repeat={kind === dispute ? repeat : undefined} head={head} onUpdate={onUpdate} />
+  // «Повторить» (Р-58) — номер спора того вида, с которого открыли: другому виду он ни к чему
+  const again = kind === dispute ? repeat : undefined
+  if (kind === 'offer') return <NewOffer room={room} repeat={again} head={head} onUpdate={onUpdate} />
   if (kind === 'lot') return <NewLot room={room} head={head} onUpdate={onUpdate} />
   if (kind === 'choice') return <NewChoice room={room} head={head} onUpdate={onUpdate} />
-  return <NewEvent room={room} head={head} onUpdate={onUpdate} />
+  return <NewEvent room={room} repeat={again} head={head} onUpdate={onUpdate} />
 }
 
 // Шапка формы: «Новый спор» и «Закрыть», переключатель видов (видимые кнопки, выбранная — aria-pressed),

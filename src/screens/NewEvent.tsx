@@ -2,18 +2,20 @@
 // 2–6 (сервер добавит последним «Другое», Р-16), сроки — местное время телефона, на сервер — UTC,
 // предмет спора — участник или никто; под сроками — сроки комнаты (темп, Р-35). Повтор той же формы — тот же номер запроса: двойное
 // нажатие и «Завести» ещё раз после «нет связи» дают одно событие (Р-13). Ошибка — текст сервера,
-// введённое остаётся. Шапка — «Новый спор» с переключателем видов (head, NewDispute, #172)
+// введённое остаётся. Шапка — «Новый спор» с переключателем видов (head, NewDispute, #172). repeat —
+// «Повторить» прошедшее событие (Р-58): условия на месте, сроки сдвинуты (repeatEventForm)
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createEvent } from '../api'
 import { fromLocalInput, toLocalInput } from '../rules/date'
 import { checkEventInput, MAX_EVENT_TEXT, MAX_OUTCOME, MAX_OUTCOMES, MIN_OUTCOMES, NEED_TIMES, OTHER } from '../rules/event'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
-import type { SavedRoom } from '../store/db'
+import { savedEvents, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
+import { REPEAT_NOTE, repeatEventForm } from './disputeParts'
 import { eventHref, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import { roomTimesLine } from './paceParts'
-import { useRoom } from './useRoom'
+import { serverTime, useRoom } from './useRoom'
 
 type Mode = 'yes-no' | 'own'
 
@@ -26,16 +28,31 @@ function defaultTimes(now: number): { closes: string; expected: string } {
   return { closes: toLocalInput(closes), expected: toLocalInput(closes + DAY) }
 }
 
-export function NewEvent({ room, head, onUpdate }: { room: SavedRoom; head: ReactNode; onUpdate: (room: SavedRoom) => void }) {
-  const { sync, pace, refresh } = useRoom(room, onUpdate)
-  const [condition, setCondition] = useState('')
-  const [check, setCheck] = useState('')
-  const [mode, setMode] = useState<Mode>('yes-no')
-  const [own, setOwn] = useState<string[]>(['', ''])
+export function NewEvent({
+  room,
+  repeat,
+  head,
+  onUpdate,
+}: {
+  room: SavedRoom
+  repeat?: string
+  head: ReactNode
+  onUpdate: (room: SavedRoom) => void
+}) {
+  const { sync, clock, pace, refresh } = useRoom(room, onUpdate)
+  // «Повторить» (Р-58): условия прошедшего события, сроки сдвинуты; события на устройстве нет — пустая форма
+  const [again] = useState(() => {
+    const source = repeat ? savedEvents(room).find((e) => e.id === repeat) : undefined
+    return source ? repeatEventForm(room, source, serverTime(clock)) : null
+  })
+  const [condition, setCondition] = useState(again?.condition ?? '')
+  const [check, setCheck] = useState(again?.check ?? '')
+  const [mode, setMode] = useState<Mode>(again?.own ? 'own' : 'yes-no')
+  const [own, setOwn] = useState<string[]>(again?.own ?? ['', ''])
   const [times] = useState(() => defaultTimes(Date.now()))
-  const [closes, setCloses] = useState(times.closes)
-  const [expected, setExpected] = useState(times.expected)
-  const [subject, setSubject] = useState('') // пусто — никто
+  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : times.closes)
+  const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : times.expected)
+  const [subject, setSubject] = useState(again?.subject ?? '') // пусто — никто
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
@@ -94,6 +111,7 @@ export function NewEvent({ room, head, onUpdate }: { room: SavedRoom; head: Reac
   return (
     <div className="card event-form">
       {head}
+      {again && <p className="hint">{REPEAT_NOTE}</p>}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Поля — в двух обёртках-колонках: до 1280 px одна под другой, шире — рядом (styles.css);
           порядок в разметке и переход по Tab — прежние, сверху вниз */}
