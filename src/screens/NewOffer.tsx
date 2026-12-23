@@ -42,6 +42,7 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedOffers, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
+import { REPEAT_NOTE } from './disputeParts'
 import { money, nameOf, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import {
   auctionSummary,
@@ -314,7 +315,7 @@ export function NewOffer({
   return (
     <div className="card event-form offer-form">
       {head}
-      {again && <p className="hint">Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.</p>}
+      {again && <p className="hint">{REPEAT_NOTE}</p>}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css): слева — короткая
           форма, справа — «Ещё условия» */}

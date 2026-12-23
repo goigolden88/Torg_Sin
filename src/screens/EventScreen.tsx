@@ -11,7 +11,8 @@
 // правило отмены разрешает сейчас (cancelError, Р-29), с причиной, когда есть чужие ставки. Состояние —
 // с сервера раз в 5 с (useRoom); нет связи — последнее известное, ставить нельзя. Деньги считает pool.ts —
 // здесь не считаем заново. Предмет спора (Р-26): ему — только доступные исходы (betOutcomes); его ставка —
-// пометкой для всех. Помеченному «выбыл» (Р-41) — вместо билета строка «Ведущий пометил вас „выбыл“…»
+// пометкой для всех. Помеченному «выбыл» (Р-41) — вместо билета строка «Ведущий пометил вас „выбыл“…».
+// Прошедшее (eventPastAt) — «Повторить» (Р-58) любому, кому можно начинать новое: форма с теми же условиями
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { cancelEvent, clarifyEvent, placeBet } from '../api'
 import { currency as currencyOf, isCurrencyCode, parseAmount } from '../rules/currency'
@@ -41,10 +42,11 @@ import { addToAmount, basisLine, betFilterChips, betRows, betsEmptyText, outcome
 import { ChanceChart } from './ChanceChart'
 import { ChatButton } from './ChatButton'
 import { eventMayAppeal } from './courtParts'
+import { repeatEventHref } from './disputeParts'
 import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
 import { EventOutcome } from './EventOutcome'
 import { eventPastAt, historyHref } from './historyParts'
-import { DROPPED_NOTE, iAmDropped, mayCallChat } from './memberParts'
+import { DROPPED_NOTE, iAmDropped, mayCallChat, mayStartNew } from './memberParts'
 import { eventSteps } from './stepParts'
 import { StepsBar } from './StepsBar'
 import { useRoom, useServerNow, type Sync } from './useRoom'
@@ -73,7 +75,8 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
   const [sort, setSort] = useState<BetSort>('new')
   const busy = useRef(false) // идёт запрос ставки — окно не закрывается
   // Прошедшее событие живёт в «Истории» — «Назад» туда; идущее — в комнату
-  const back = event && eventPastAt(event, now) !== null ? historyHref(room.id) : '#/room/' + room.id
+  const past = !!event && eventPastAt(event, now) !== null
+  const back = past ? historyHref(room.id) : '#/room/' + room.id
 
   useEscape(
     useCallback(() => {
@@ -103,6 +106,8 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
   const cancelRefusal = cancelError(event, event.outcome, room.memberId, room.hostId)
   const mayCancel = cancelRefusal === null
   const cancelWhy = !mayCancel && !event.cancelled && (isAuthor || isHost) ? cancelRefusal : null
+  // «Повторить» (Р-58) — переход к форме: связь ему не нужна
+  const mayRepeat = past && mayStartNew(room)
 
   // Вкладку не выбирали — пока приём идёт, «Ставки», после — «Исход»
   const shown: Tab = tab ?? (status === 'open' ? 'bets' : 'outcome')
@@ -161,8 +166,13 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           {shown === 'outcome' && <OutcomeTab room={room} event={event} now={now} sync={sync} onDone={refresh} />}
         </div>
 
-        {mayClarify || mayCancel ? (
+        {mayRepeat || mayClarify || mayCancel ? (
           <div className="row">
+            {mayRepeat && (
+              <a className="button" href={repeatEventHref(room.id, event.id)}>
+                Повторить
+              </a>
+            )}
             {mayClarify && (
               <button className="button secondary" type="button" onClick={() => setPanel(panel === 'clarify' ? 'none' : 'clarify')} aria-expanded={panel === 'clarify'}>
                 Уточнить
