@@ -9,8 +9,8 @@
 // строкой в условиях; предмет — сторона — пометка; предмету «Принять» нет, пока автор за «сбудется».
 // Торг (Р-37): вместо «Принять» и «Встречного» — ход торга (Bidding: лучшее, все встречные, «вас
 // перебили») и «Ваше встречное» (BidPanel, checkBid); автору — «Принять сейчас» (checkTakeBid) и
-// «Отозвать», пока встречных нет; конец — «Торг закончен — соперник …», дальше — обычное пари; «не
-// состоялось» — автору «Повторить» (новое пари с теми же условиями). На обещание (Р-44): вместо кэфа и сумм —
+// «Отозвать», пока встречных нет; конец — «Торг закончен — соперник …», дальше — обычное пари. Прошедшее
+// пари (offerPastNow) — «Повторить» (Р-58): форма нового с теми же условиями. На обещание (Р-44): вместо кэфа и сумм —
 // «На кону» и «Если проиграет»; «Принять» подтверждает своё обещание; встречное — свои обещания
 // (PromiseCounterPanel)
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
@@ -130,7 +130,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const dropped = !mayStartNew(room)
   const acceptRefusal = checkAccept(state, me, roles, now)
   const mayAccept = acceptRefusal === null && !dropped
-  // Торг, который не состоялся (Р-37), уже закончен: отзывать нечего — вместо этого «Повторить»
+  // Торг, который не состоялся (Р-37), уже закончен: отзывать нечего
   const mayRevoke = checkWithdraw(state, me) === null && status !== 'failed'
   const mayCounter = checkCounter(state, me, roles, now) === null && !dropped
   const stakes = stakesOf(offer)
@@ -140,14 +140,16 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const closedBy = offer.closedBy ? offers.find((o) => o.id === offer.closedBy?.offer) : undefined
   const takerSide = sideLabel(offer.side === 'yes' ? 'no' : 'yes')
   // Торг (Р-37): встречное — правилом checkBid на подставленной сумме (отказ по сумме — в окне),
-  // «Принять сейчас» — checkTakeBid; «не состоялось» — автору «Повторить»
+  // «Принять сейчас» — checkTakeBid
   const auction = state.auction ?? null
   const bidAt = nextBid(o)
   const bidRefusal = auction && bidAt !== null ? checkBid(state, me, bidAt, roles, now) : null
   const mayBid = !!auction && bidRefusal === null && !dropped
   const mayTake = !!auction && checkTakeBid(state, me, now) === null
   const result = auctionResultText(room, o, now)
-  const mayRepeat = !!auction && status === 'failed' && me === o.authorId && !dropped
+  // «Повторить» (Р-58) — у любого прошедшего пари, любому, кому можно начинать новое
+  const past = offerPastNow(room, o, now) !== null
+  const mayRepeat = past && !dropped
   // Полоса шагов (#173: апелляция и суд — своими шагами) и «Принять N» — сумма, которую ставит принявший
   const steps = offerSteps(o, status, offerOutcomeOf(room, o, now)?.phase ?? null, !!auction, offerMayAppeal(room, o, now))
   const acceptLabel = !o.promise && stakes ? `Принять ${sum(stakes.taker)}` : 'Принять'
@@ -333,7 +335,8 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
                 </button>
               )}
             </div>
-            {!online && <p className="hint">Действия — когда есть связь с сервером.</p>}
+            {/* «Повторить» — переход к форме, связь ей не нужна */}
+            {!online && (mayTake || mayRevoke) && <p className="hint">Действия — когда есть связь с сервером.</p>}
           </>
         ) : null}
         {counter && mayCounter && (

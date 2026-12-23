@@ -1,6 +1,6 @@
 // «Новый спор» (Р-50, #172): одна форма на четыре вида — вид переключателем «Пул · Пари · Лот · Выбор» вверху.
 // Адрес — #/room/<номер>/new (вид — пул); старые адреса видов (…/event/new, …/offer/new[?repeat=…],
-// …/lot/new, …/choice/new) открывают ту же форму с нужным видом: ссылки и «Повторить» торг (Р-37) не
+// …/lot/new, …/choice/new) открывают ту же форму с нужным видом: ссылки и «Повторить» пари (Р-58) не
 // ломаются. Чистые функции без DOM — с тестами (disputeParts.test.ts)
 
 export type DisputeKind = 'event' | 'offer' | 'lot' | 'choice'
@@ -20,7 +20,7 @@ export function newDisputeHref(roomId: string): string {
 
 export type NewDisputeRoute = { id: string; dispute: DisputeKind; repeat?: string }
 
-// Адрес → «Новый спор» с видом; не он — null. repeat — «Повторить» не состоявшийся торг (только у пари)
+// Адрес → «Новый спор» с видом; не он — null. repeat — «Повторить» прошедшее пари (только у пари)
 export function newDisputeRoute(hash: string): NewDisputeRoute | null {
   const plain = /^#\/room\/([^/?]+)\/new$/.exec(hash)
   if (plain) return { id: decodeURIComponent(plain[1]), dispute: 'event' }

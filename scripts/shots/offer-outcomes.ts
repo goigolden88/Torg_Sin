@@ -1,9 +1,9 @@
-import { api, confirmTwice, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, fits, HISTORY_COUNT, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Исход пари (#53). Свой запасной сервер с подставными часами: «исход к», 3 дня молчания и 7 дней до
 // «окончательно» — сдвигом часов. Комната «Байдарки»: Аня — ведущая, Боря, Вера, Гена; на устройства —
 // ссылкой для другого устройства. Пари 1 (Аня — Боря, гарант Вера): отметки совпали — окончательно
-// сразу; Гена видит всё без кнопок. Пари 2 (Боря — Вера, гарант — ведущая Аня): отметки разошлись —
+// сразу; Гена видит всё без кнопок; «Повторить» (Р-58) — у Бори (принявший) и Гены (третий). Пари 2 (Боря — Вера, гарант — ведущая Аня): отметки разошлись —
 // решает гарант. Пари 3 (Аня — Вера, гарант Боря): Вера молчит 3 дня, Боря отказывается — стороны
 // называют Гену. Двойные нажатия — по одной записи. Список с фазами исхода одной строкой
 export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
@@ -44,6 +44,7 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     const offerHref = (id: string) => `${SITE}#/room/${room.roomId}/offer/${id}`
     const OUTCOME = 'section[aria-label="Исход"]'
     const LIST = FEED
+    const REPEAT = `[...document.querySelectorAll('a.button')].find((b) => b.offsetParent !== null && b.innerText.trim() === 'Повторить')`
     const ACTIONS = ['Прав автор', 'Прав соперник', 'Отказаться', 'Назвать гарантом']
     const actions = (device: Device) =>
       device.eval<string[]>(
@@ -127,6 +128,7 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     await host.shot('55-otmetka-podtverzhdenie')
     await confirmTwice(host, 'Ваша отметка: прав автор')
     await host.waitIn(OUTCOME, 'Боря, соперник: ещё не отметил(а)')
+    if (await host.eval<boolean>(`!!${REPEAT}`)) throw new Error('«Повторить» у пари, которое ещё идёт')
     await check(host, 'Пари: ждём отметок')
     await host.shot('56-pari-zhdyom-otmetok')
 
@@ -146,8 +148,51 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     await boryaPhone.waitIn('section[aria-label="Итог пари"]', 'Аня — +100 ₽')
     if ((await actions(boryaPhone)).length > 0) throw new Error('После согласия остались кнопки: ' + (await actions(boryaPhone)).join(', '))
     await check(boryaPhone, 'Пари: окончательно')
+    // Прошедшее пари — «Повторить» (Р-58): не ниже 44 px
+    const repeatHeight = await boryaPhone.eval<number>(`${REPEAT}?.getBoundingClientRect().height ?? 0`)
+    if (repeatHeight < 44) throw new Error(`«Повторить» на ${size.width} px: ${repeatHeight} px, а нужно не ниже 44`)
     await boryaPhone.shot('58-soglasie-okonchatelno')
     await genaPhone.waitText('Утверждено согласием сторон, окончательно') // у Гены — само, опросом
+
+    // Боря — принявший: форма его глазами — своя сторона и сумма, кэф перевёрнут, «Кому» — Аня
+    const repeated = async (device: Device, want: { side: string; amount: string; odds: string; to: string }) => {
+      await device.press('Повторить')
+      await device.waitText('Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.')
+      const seen = await device.eval<typeof want & { closes: string }>(`(() => {
+        const chosen = (name) => document.querySelector('input[name="' + name + '"]:checked')?.closest('label').innerText.trim() ?? ''
+        const field = (label) => [...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === label)?.querySelector('input')?.value ?? ''
+        return {
+          side: chosen('offer-side'),
+          amount: field('Ваша сумма, ₽'),
+          odds: [...document.querySelectorAll('.odds-edit input')].map((i) => i.value).join(' к '),
+          to: chosen('offer-to'),
+          closes: field('Приём до'),
+        }
+      })()`)
+      const { closes, ...got } = seen
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`«Повторить», ${device.name}: ${JSON.stringify(got)}, а ждали ${JSON.stringify(want)}`)
+      if (!(new Date(closes).getTime() > Date.now() + shift)) throw new Error(`«Повторить», ${device.name}: «приём до» не впереди — ${closes}`)
+      await noScroll(device, 'Форма «Повторить»')
+    }
+    await repeated(boryaPhone, { side: 'Не сбудется', amount: '100', odds: '1 к 3', to: 'Аня' })
+    await boryaPhone.shot('58a-povtorit-forma')
+    // Гена — третий: как у автора, «Кому» — открытое
+    await repeated(genaPhone, { side: 'Сбудется', amount: '300', odds: '3 к 1', to: 'Открытое — любой' })
+    // Телефон — ещё и на 320 px: форма и экран пари с «Повторить» — без прокрутки вбок, надписи влезают
+    if (size.width < 600) {
+      const narrow = async (where: string) => {
+        const scroll = await boryaPhone.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        if (scroll > 0) throw new Error(`${where} на 320 px: прокрутка вбок ${scroll} px`)
+        const bad = await boryaPhone.eval<string[]>(fits('.offer .button, .offer-form .button, .offer-form .chip, .offer-form .hint', '.offer-form .form-ticket .row'))
+        if (bad.length > 0) throw new Error(`${where} на 320 px: ${bad.join('; ')}`)
+      }
+      await boryaPhone.resize({ name: '320', width: 320, height: 700 })
+      await narrow('Форма «Повторить»')
+      await boryaPhone.goto(offerHref(agree))
+      await boryaPhone.waitText('Повторить')
+      await narrow('Пари с «Повторить»')
+      await boryaPhone.resize(size)
+    }
 
     // Пари 2. Боря — «прав автор», Вера — «прав соперник»: решает гарант — ведущая Аня
     await api(server, `${rooms}/offers/${split}/mark`, borya.key, { winner: 'author' })

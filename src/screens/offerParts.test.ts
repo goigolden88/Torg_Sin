@@ -18,13 +18,15 @@ import {
   promiseOf,
   promiseResultText,
   promiseSummary,
+  repeatAuctionTimes,
   repeatForm,
   repeatHref,
+  repeatTimes,
   stakesLine,
   stakesOf,
   unitsText,
 } from './offerParts'
-import { offerStatus } from '../rules/offer'
+import { checkOfferTimes, offerStatus } from '../rules/offer'
 
 // Тысячи и знак валюты отделены неразрывным пробелом — сравниваем как обычные
 const plain = (s: string | null | undefined) => s?.replace(/ /g, ' ') ?? s
@@ -274,20 +276,6 @@ describe('форма торга', () => {
     expect(auctionSummary({ side: 'yes', amount: null, start: 100000, step: 10000, currency: 'RUB' })).toBe('Введите свою сумму — здесь появится, сколько ставит каждый.')
     expect(auctionSummary({ side: 'no', amount: 30000, start: null, step: null, currency: 'RUB' })).toBe('Введите старт — наименьшую сумму соперника.')
   })
-
-  it('«Повторить»: те же условия, та же длительность торга от нового «сейчас» (вверх до минуты)', () => {
-    const later = T0 + 20 * HOUR + 30 * 1000
-    const f = repeatForm(auction(), 'A', later)
-    expect(f).toMatchObject({ condition: 'Придём первыми к буйку', check: 'Фото с финиша', side: 'yes', amount: 30000, start: 100000, step: 10000, subject: '', guarantor: '', none: false })
-    expect(f!.closesAt).toBe(Math.ceil((later + 15 * MINUTE) / MINUTE) * MINUTE)
-    expect(f!.closesAt - later).toBeGreaterThanOrEqual(15 * MINUTE)
-    expect(f!.expectedAt - f!.closesAt).toBe(HOUR)
-    // Гарант не ведущий — он же; без гаранта — без гаранта
-    expect(repeatForm(auction({}, { guarantorId: 'G' }), 'A', later)?.guarantor).toBe('G')
-    expect(repeatForm(auction({}, { guarantorId: null }), 'A', later)).toMatchObject({ guarantor: '', none: true })
-    expect(repeatForm({ ...auction(), auction: undefined }, 'A', later)).toBeNull()
-    expect(repeatHref('R1', 'O1')).toBe('#/room/R1/offer/new?repeat=O1')
-  })
 })
 
 // Пари на обещание (Р-44): Боря — автор на «сбудется», Вера приняла
@@ -332,5 +320,136 @@ describe('пари на обещание', () => {
     )
     expect(promiseSummary('  ', 'моет машину')).toBe('Введите своё обещание — здесь появится, кто что сделает, если проиграет.')
     expect(promiseSummary('везу шашлык', ' ')).toBe('Введите обещание соперника: что он сделает, если проиграет.')
+  })
+})
+
+describe('«Повторить» прошедшее пари (Р-58)', () => {
+  const LATER = T0 + 20 * HOUR + 30 * 1000
+  const taken = (extra: Partial<OfferView> = {}) => simple({ to: 'V', accepted: { by: 'V', at: T0 + MINUTE }, ...extra })
+  // Комната, где участник id вышел или помечен «выбыл»
+  const without = (me: string, id: string, mark: { left: true } | { dropped: true }): SavedRoom => {
+    const r = room(me)
+    return { ...r, members: r.members.map((m) => (m.id === id ? { ...m, ...mark } : m)) }
+  }
+
+  it('ссылка — «Новый спор» с номером пари', () => {
+    expect(repeatHref('R1', 'O1')).toBe('#/room/R1/offer/new?repeat=O1')
+  })
+
+  it('автор: те же условия, «Кому» — соперник; не приняли — прежний адресат или открытое', () => {
+    expect(repeatForm(room('B'), taken({ to: null }), LATER)).toMatchObject({
+      condition: 'Подтянусь 20 раз',
+      check: 'Видео в чат',
+      side: 'yes',
+      odds: { a: 3, b: 1 },
+      amount: 30000,
+      auction: null,
+      promise: null,
+      to: 'V',
+      subject: '',
+      guarantor: '',
+      none: false,
+    })
+    expect(repeatForm(room('B'), simple({ to: 'G' }), LATER).to).toBe('G')
+    expect(repeatForm(room('B'), simple(), LATER).to).toBe('')
+  })
+
+  it('принявший: сторона обратная, своя сумма, кэф 2 к 1 → 1 к 2, «Кому» — автор', () => {
+    const o = taken({ odds: { a: 2, b: 1 }, takerAmount: 15000 })
+    expect(repeatForm(room('V'), o, LATER)).toMatchObject({ side: 'no', odds: { a: 1, b: 2 }, amount: 15000, to: 'B' })
+  })
+
+  it('третий участник: сторона, сумма и кэф автора, открытое', () => {
+    expect(repeatForm(room('G'), taken(), LATER)).toMatchObject({ side: 'yes', odds: { a: 3, b: 1 }, amount: 30000, to: '' })
+  })
+
+  it('на обещание: у принявшего обещания крест-накрест, суммы нет', () => {
+    const o = promised({ accepted: { by: 'V', at: T0 + MINUTE } })
+    expect(repeatForm(room('B'), o, LATER)).toMatchObject({ amount: null, auction: null, promise: { mine: 'везёт шашлык', theirs: 'моет машину' } })
+    expect(repeatForm(room('V'), o, LATER)).toMatchObject({ side: 'no', amount: null, promise: { mine: 'моет машину', theirs: 'везёт шашлык' }, to: 'B' })
+  })
+
+  it('торг остаётся торгом без адресата: автору и третьему — как был, принявшему — его сумма против суммы автора', () => {
+    expect(repeatForm(room('B'), auction(), LATER)).toMatchObject({ side: 'yes', amount: 30000, auction: { start: 100000, step: 10000 }, to: '' })
+    // Конец торга между опросами: лучшее принято само, Вера — соперник
+    const o = auction({ bids: [bid('b1', 'G', 100000), bid('b2', 'V', 400000)] })
+    expect(repeatForm(room('V'), o, LATER)).toMatchObject({ side: 'no', amount: 400000, auction: { start: 30000, step: null }, to: '' })
+    expect(repeatForm(room('G'), o, LATER)).toMatchObject({ side: 'yes', amount: 30000, auction: { start: 100000, step: 10000 }, to: '' })
+  })
+
+  it('соперник вышел или «выбыл» — открытое', () => {
+    expect(repeatForm(without('B', 'V', { left: true }), taken(), LATER).to).toBe('')
+    expect(repeatForm(without('V', 'B', { dropped: true }), taken(), LATER).to).toBe('')
+  })
+
+  it('гарант: прежний, если его разрешают правила; стал стороной или вышел — как в новой форме', () => {
+    expect(repeatForm(room('B'), taken({ guarantorId: 'G' }), LATER).guarantor).toBe('G')
+    expect(repeatForm(room('B'), taken(), LATER).guarantor).toBe('') // ведущий — по умолчанию
+    // Гарант стал адресатом
+    expect(repeatForm(room('B'), simple({ to: 'G', guarantorId: 'G' }), LATER)).toMatchObject({ to: 'G', guarantor: '', none: false })
+    // Повторяет сам гарант
+    expect(repeatForm(room('G'), taken({ guarantorId: 'G' }), LATER).guarantor).toBe('')
+    expect(repeatForm(without('B', 'G', { left: true }), taken({ guarantorId: 'G' }), LATER).guarantor).toBe('')
+  })
+
+  it('«без гаранта» — если судить есть кому, иначе как в новой форме', () => {
+    expect(repeatForm(room('B'), taken({ guarantorId: null }), LATER)).toMatchObject({ guarantor: '', none: true })
+    const two: SavedRoom = { ...room('B'), members: room('B').members.filter((m) => m.id === 'B' || m.id === 'V') }
+    expect(repeatForm(two, taken({ guarantorId: null }), LATER)).toMatchObject({ guarantor: '', none: false })
+  })
+
+  it('предмет спора — прежний, если он в игре и сторона по правилам', () => {
+    const o = taken({ side: 'no', subjectId: 'V' }) // Вера приняла: спор о ней, она за «сбудется»
+    expect(repeatForm(room('B'), o, LATER)).toMatchObject({ side: 'no', to: 'V', subject: 'V' })
+    expect(repeatForm(room('V'), o, LATER)).toMatchObject({ side: 'yes', to: 'B', subject: 'V' })
+    expect(repeatForm(room('B'), taken({ side: 'no', subjectId: 'G' }), LATER).subject).toBe('G')
+    // Гена повторяет сторону автора — «не сбудется», а спор о нём: предмет снимается
+    expect(repeatForm(room('G'), taken({ side: 'no', subjectId: 'G' }), LATER)).toMatchObject({ side: 'no', subject: '' })
+    expect(repeatForm(without('B', 'G', { left: true }), taken({ side: 'no', subjectId: 'G' }), LATER).subject).toBe('')
+  })
+
+  // Местное время телефона: сдвиг — по календарю, время суток прежнее
+  const local = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
+
+  it('сроки: приём 24 ч — сдвиг сутками, до «приём до» не меньше часа', () => {
+    const o = { at: local(1, 20), closesAt: local(2, 20), expectedAt: local(3, 21, 30) }
+    expect(repeatTimes(o, local(5, 12))).toEqual({ closesAt: local(5, 20), expectedAt: local(6, 21, 30) })
+    expect(repeatTimes(o, local(5, 19))).toEqual({ closesAt: local(5, 20), expectedAt: local(6, 21, 30) })
+    expect(repeatTimes(o, local(5, 19, 1))).toEqual({ closesAt: local(6, 20), expectedAt: local(7, 21, 30) })
+  })
+
+  it('сроки: приём 5 дней — сдвиг неделями, день недели прежний', () => {
+    const o = { at: local(1, 18), closesAt: local(6, 18), expectedAt: local(6, 22) }
+    expect(repeatTimes(o, local(7, 12))).toEqual({ closesAt: local(13, 18), expectedAt: local(13, 22) })
+    expect(repeatTimes(o, local(13, 17, 30))).toEqual({ closesAt: local(20, 18), expectedAt: local(20, 22) })
+  })
+
+  it('сроки: приём 30 минут — хватает половины', () => {
+    const o = { at: local(1, 12), closesAt: local(1, 12, 30), expectedAt: local(1, 14) }
+    expect(repeatTimes(o, local(2, 12, 15))).toEqual({ closesAt: local(2, 12, 30), expectedAt: local(2, 14) })
+    expect(repeatTimes(o, local(2, 12, 16))).toEqual({ closesAt: local(3, 12, 30), expectedAt: local(3, 14) })
+  })
+
+  it('сроки: «приём до» ещё впереди — без сдвига', () => {
+    const o = { at: local(1, 20), closesAt: local(2, 20), expectedAt: local(3, 20) }
+    expect(repeatTimes(o, local(2, 10))).toEqual({ closesAt: o.closesAt, expectedAt: o.expectedAt })
+  })
+
+  it('сроки торга: та же длительность вверх до минуты, но от 15 минут до 3 дней', () => {
+    const now = local(5, 12) + 30 * 1000
+    const span = (ms: number) => repeatAuctionTimes({ at: T0, closesAt: T0 + ms, expectedAt: T0 + ms + HOUR }, now)
+    expect(span(2 * HOUR)).toEqual({ closesAt: local(5, 14, 1), expectedAt: local(5, 15, 1) })
+    expect(span(10 * MINUTE)).toEqual({ closesAt: local(5, 12, 16), expectedAt: local(5, 13, 16) })
+    // 3 дня — вниз до минуты: иначе правила откажут «не дольше 3 дней»
+    const long = span(72 * HOUR)
+    expect(long).toEqual({ closesAt: local(8, 12), expectedAt: local(8, 13) })
+    expect(checkOfferTimes({ ...long, auction: { start: 1, step: 1 } }, now)).toBeNull()
+  })
+
+  it('форма берёт сроки своего вида', () => {
+    const now = local(5, 12)
+    const times = { at: local(1, 20), closesAt: local(2, 20), expectedAt: local(3, 20) }
+    expect(repeatForm(room('B'), taken(times), now)).toMatchObject({ closesAt: local(5, 20), expectedAt: local(6, 20) })
+    expect(repeatForm(room('B'), auction({}, times), now)).toMatchObject({ closesAt: local(6, 12), expectedAt: local(7, 12) })
   })
 })

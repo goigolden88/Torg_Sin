@@ -176,7 +176,7 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     await noScroll(boryaPhone, 'Торг не состоялся')
     await boryaPhone.shot('150-torg-ne-sostoyalsya')
     await boryaPhone.press('Повторить')
-    await boryaPhone.waitText('Повтор торга, который не состоялся')
+    await boryaPhone.waitText('Повтор: условия прежние, сроки сдвинуты.')
     const again = [await fieldValue(boryaPhone, 'Ваша сумма, ₽'), await fieldValue(boryaPhone, 'Старт, ₽'), await fieldValue(boryaPhone, 'Шаг, ₽')]
     if (again.join(' ') !== '200 500 50') throw new Error('«Повторить»: не те суммы — ' + again.join(' '))
     await noScroll(boryaPhone, 'Повторить торг')
