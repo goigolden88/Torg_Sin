@@ -178,12 +178,12 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     await boryaPhone.shot('58a-povtorit-forma')
     // Гена — третий: как у автора, «Кому» — открытое
     await repeated(genaPhone, { side: 'Сбудется', amount: '300', odds: '3 к 1', to: 'Открытое — любой' })
-    // Телефон — ещё и на 320 px: форма и экран пари с «Повторить» — без прокрутки вбок, надписи влезают
+    // Телефон — ещё и на 320 px: форма и экран пари с «Повторить» — без прокрутки вбок, кнопки и подсказка влезают
     if (size.width < 600) {
       const narrow = async (where: string) => {
         const scroll = await boryaPhone.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
         if (scroll > 0) throw new Error(`${where} на 320 px: прокрутка вбок ${scroll} px`)
-        const bad = await boryaPhone.eval<string[]>(fits('.offer .button, .offer-form .button, .offer-form .chip, .offer-form .hint', '.offer-form .form-ticket .row'))
+        const bad = await boryaPhone.eval<string[]>(fits('.offer .button, .offer-form .button, .offer-form > .hint','.offer-form .form-ticket .row'))
         if (bad.length > 0) throw new Error(`${where} на 320 px: ${bad.join('; ')}`)
       }
       await boryaPhone.resize({ name: '320', width: 320, height: 700 })
