@@ -1,18 +1,18 @@
 // «Сообщить об ошибке или идее» (#203): «Настройки» → строка → форма отзыва; ответ 503 — «попробуйте позже»,
 // текст на месте; ответ 201 и двойное касание — один отзыв, поля пусты; «Справка» → ссылка внизу → форма,
-// откуда — help/<раздел>. Сеть к Воркеру не нужна: до загрузки страницы fetch на адрес Воркера подменён —
+// откуда — help/<раздел>; черновик (#219) — на месте после «Назад» и обновления страницы. Сеть к Воркеру не нужна: до загрузки страницы fetch на адрес Воркера подменён —
 // отвечает кодом из window.__feedback.status, считает вызовы и хранит последнее тело. Замер — как у
 // «Настроек» (settings.ts, measure): на телефоне и на 320 и 360 px
-import { Device, SITE, type Cdp, type Size } from './common.ts'
+import { Device, SITE, sleep, type Cdp, type Size } from './common.ts'
 import { LATEST, measure } from './settings.ts'
 import { FEEDBACK_URL, LATER, SENT } from '../../src/screens/feedbackParts.ts'
 
-const PARTS = '.seg-button, .more-toggle, .page-back, .field > span, .feedback-note, .feedback-result, .feedback-meta dt, .feedback-meta dd, .feedback .button'
+const PARTS = '.seg-button, .more-toggle, .page-back, .field > span, .feedback-note, .feedback-restored, .feedback-result, .feedback-meta dt, .feedback-meta dd, .feedback .button'
 const ROWS = '.feedback-kinds, .feedback-actions'
 
 // Подмена fetch до любых скриптов страницы: Воркер отвечает кодом status с телом по контракту
 const FAKE_WORKER = `(() => {
-  const state = { status: 201, calls: 0, last: null }
+  const state = { status: 201, delay: 1000, calls: 0, last: null }
   window.__feedback = state
   const real = window.fetch.bind(window)
   window.fetch = (input, init) => {
@@ -22,11 +22,11 @@ const FAKE_WORKER = `(() => {
     state.last = init && init.body ? JSON.parse(init.body) : null
     const answers = { 201: { ok: true }, 400: { error: 'Слишком короткий текст' }, 503: { error: 'Отзывы пока не настроены' } }
     const body = JSON.stringify(answers[state.status] ?? {})
-    return new Promise((resolve) => setTimeout(() => resolve(new Response(body, { status: state.status, headers: { 'Content-Type': 'application/json' } })), 300))
+    return new Promise((resolve) => setTimeout(() => resolve(new Response(body, { status: state.status, headers: { 'Content-Type': 'application/json' } })), state.delay))
   }
 })()`
 
-type Fake = { status: number; calls: number; last: Record<string, unknown> | null }
+type Fake = { status: number; delay: number; calls: number; last: Record<string, unknown> | null }
 
 type Form = { kinds: string[]; pressed: string[]; count: string; note: boolean; folded: boolean; send: boolean; back: string; backHref: string | null; text: string; title: string; place: string }
 
@@ -154,4 +154,124 @@ export async function feedback(cdp: Cdp, size: Size) {
   if (helpMeta.screen !== 'help/offer' || help.last?.kind !== 'wish') throw new Error(`Отзыв из «Справки»: ${JSON.stringify(help.last)}`)
   await measure(device, 'Форма отзыва из «Справки»', PARTS, size)
   await device.shot('F4-otzyv-iz-spravki')
+
+  await draft(device, size)
+  await noStorage(cdp, size)
+}
+
+// 5. Черновик (#219): вид, текст и подпись — на месте после «Назад» и после обновления страницы, один на
+// «Настройки» и «Справку»; отправили — пусто, даже если форму закрыли или открыли снова, пока шла отправка
+async function draft(device: Device, size: Size): Promise<void> {
+  const text = 'Не нашёл, как позвать друга в комнату'
+  await open(device, '#/feedback')
+  await expectDraft(device, 'После отправленного', { text: '', name: '', kind: 'Пожелание' })
+  await device.press('Ошибка')
+  await device.fill(TEXT, text)
+  await device.fill(NAME, 'Вера')
+  if (await device.eval<boolean>(RESTORED)) throw new Error('«Текст сохранён с прошлого раза» — у только что набранного')
+
+  await device.press('← Настройки')
+  await device.waitText('О приложении')
+  await device.press('Сообщить об ошибке или идее')
+  await expectDraft(device, 'После «Назад»', { text, name: 'Вера', kind: 'Ошибка' })
+  const stored = await device.eval<string>(`localStorage.getItem('${DRAFT_KEY}')`)
+  if (stored !== JSON.stringify({ kind: 'bug', text, name: 'Вера' })) throw new Error(`В черновике лишнее: ${stored}`)
+  await open(device, '#/feedback/help/offer')
+  await expectDraft(device, 'Из «Справки»', { text, name: 'Вера', kind: 'Ошибка' })
+  await device.goto(SITE + '#/feedback')
+  await device.waitIn('.page-back', '← Настройки') // адрес сменился — иначе обновится форма из «Справки»
+  await device.reload()
+  await expectDraft(device, 'После обновления страницы', { text, name: 'Вера', kind: 'Ошибка' })
+  await measure(device, 'Форма отзыва, восстановлено', PARTS, size)
+  await device.shot('F5-otzyv-vosstanovlen')
+
+  // Отправили и сразу закрыли — черновик стёрт; страница обновлена, счёт вызовов подмены — с нуля
+  await device.press('Отправить')
+  await device.waitIn('.feedback-actions', 'Отправляю…')
+  await device.press('← Настройки')
+  await device.waitText('О приложении')
+  await expectCalls(device, 1)
+  await sleep(1500) // ответ подмены — через секунду
+  await device.press('Сообщить об ошибке или идее')
+  await expectDraft(device, 'Отправлено при закрытой форме', { text: '', name: '', kind: 'Пожелание' })
+
+  // Закрыли и открыли, пока идёт: второй раз тот же текст не отправить, после ответа — пусто
+  await device.eval('window.__feedback.delay = 2000')
+  await device.fill(TEXT, text)
+  await device.press('Отправить')
+  await device.waitIn('.feedback-actions', 'Отправляю…')
+  await device.press('← Настройки')
+  await device.press('Сообщить об ошибке или идее')
+  await device.waitIn('.feedback-actions', 'Отправляю…')
+  await result(device, SENT)
+  await expectDraft(device, 'Открыли снова, пока отправлялось', { text: '', name: '', kind: 'Пожелание' })
+  await expectCalls(device, 2)
+
+  // Пока шла отправка, набрали новое — оно остаётся, и в форме, и черновиком
+  await device.fill(TEXT, text)
+  await device.press('Отправить')
+  await device.waitIn('.feedback-actions', 'Отправляю…')
+  await device.fill(TEXT, 'Новый текст')
+  await result(device, SENT)
+  await expectCalls(device, 3)
+  await device.reload()
+  await expectDraft(device, 'Новое за время отправки', { text: 'Новый текст', name: '', kind: 'Пожелание' })
+
+  // Стёрли в поле — черновика нет; мусор в памяти — форма пустая
+  await device.fill(TEXT, '   ')
+  if ((await device.eval<string | null>(`localStorage.getItem('${DRAFT_KEY}')`)) !== null) throw new Error('Текст стёрт, а черновик остался')
+  await device.eval(`localStorage.setItem('${DRAFT_KEY}', '{мусор')`)
+  await device.reload()
+  await expectDraft(device, 'Мусор в памяти', { text: '', name: '', kind: 'Пожелание' })
+}
+
+// 6. Память браузера недоступна — форма работает, как без черновика: набрали, отправили, поля пусты
+async function noStorage(cdp: Cdp, size: Size): Promise<void> {
+  const device = await Device.open(cdp, size, 'отзыв без памяти')
+  await device.onNewDocument(FAKE_WORKER)
+  await device.onNewDocument(`Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('нет доступа', 'SecurityError') } })`)
+  await open(device, '#/feedback')
+  await device.fill(TEXT, 'Без памяти браузера')
+  await device.fill(NAME, 'Дима')
+  await device.press('Отправить')
+  await result(device, SENT)
+  await expectDraft(device, 'Память недоступна', { text: '', name: '', kind: 'Пожелание' })
+}
+
+const TEXT = 'Что случилось или чего хочется'
+const NAME = 'Как вас подписать (по желанию)'
+const DRAFT_KEY = 'torgsin.feedbackDraft'
+const RESTORED = `document.querySelector('.feedback-restored')?.innerText.trim() === 'Текст сохранён с прошлого раза'`
+
+async function open(device: Device, hash: string): Promise<void> {
+  await device.goto(SITE + hash)
+  await device.waitText('Что приложится')
+}
+
+// Форма открыта: текст, подпись и вид — как ждали; строка о сохранённом — только у непустого. Ждать, пока
+// сойдётся: после перехода и обновления форма рисуется не сразу
+async function expectDraft(device: Device, where: string, want: { text: string; name: string; kind: string }): Promise<void> {
+  const read = `(() => {
+    const f = document.querySelector('.feedback')
+    return f && JSON.stringify({
+      text: f.querySelector('textarea').value,
+      name: f.querySelector('input.input').value,
+      kind: f.querySelector('.seg-button[aria-pressed="true"]')?.innerText.trim(),
+      restored: ${RESTORED},
+    })
+  })()`
+  const wanted = JSON.stringify({ ...want, restored: want.text !== '' })
+  const started = Date.now()
+  let seen: string | null = null
+  while (Date.now() - started < 5000) {
+    seen = await device.eval<string | null>(read).catch(() => null)
+    if (seen === wanted) return
+    await sleep(100)
+  }
+  throw new Error(`${where}: в форме ${seen}, ждали ${wanted}`)
+}
+
+async function expectCalls(device: Device, n: number): Promise<void> {
+  const { calls } = await fake(device)
+  if (calls !== n) throw new Error(`Вызовов Воркера ${calls}, ждали ${n}`)
 }

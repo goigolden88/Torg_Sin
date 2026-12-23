@@ -1,6 +1,6 @@
 // Отзыв из приложения (#203, Ш-243 Штаба): форма «Сообщить об ошибке или идее» шлёт текст общему Воркеру
 // отзывов, тот заводит issue в приватном репо владельца. Здесь — чистые функции формы: адрес Воркера
-// (единственное место в коде), тело запроса по контракту Воркера, разбор ответа, можно ли отправить.
+// (единственное место в коде), тело запроса по контракту Воркера, разбор ответа, можно ли отправить, черновик.
 // Данных комнат в отзыве нет: сведения (meta) — только о сайте и устройстве. Экран — FeedbackForm.tsx
 
 // Адрес Воркера отзывов. Принимает только с https://goigolden88.github.io (CORS): с локальной сборки — отказ
@@ -56,6 +56,43 @@ export type FeedbackBody = {
 // «Отправить» доступна: в тексте не меньше трёх знаков без пробелов по краям
 export function canSend(text: string): boolean {
   return text.trim().length >= TEXT_MIN
+}
+
+// Набранное в форме — черновик на устройстве (#219, Р-61): строка JSON в localStorage (src/settings.ts).
+// Сведений и ловушки в нём нет: сведения берутся в миг отправки
+export type FeedbackDraft = { kind: FeedbackKind; text: string; name: string }
+
+// Что сохранить; текст пустой или из одних пробелов — null: черновика нет
+export function draftToSave({ kind, text, name }: FeedbackDraft): string | null {
+  return text.trim() ? JSON.stringify({ kind, text, name }) : null
+}
+
+// Сохранённое → черновик; нет, мусор или пустой текст — null. Текст и подпись — не длиннее полей формы;
+// незнакомый вид — start (вид по месту входа): текст из-за него не теряется
+export function parseDraft(raw: string | null, start: FeedbackKind): FeedbackDraft | null {
+  if (raw === null) return null
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const { kind, text, name } = value as Record<string, unknown>
+  if (typeof text !== 'string') return null
+  const cut = text.slice(0, TEXT_MAX)
+  if (!cut.trim()) return null
+  return {
+    kind: KINDS.find((k) => k.value === kind)?.value ?? start,
+    text: cut,
+    name: typeof name === 'string' ? name.slice(0, NAME_MAX) : '',
+  }
+}
+
+// После отправки черновик стирается, только если сохранён отправленный текст: набрали новый, пока шла
+// отправка (или во второй вкладке), — новый остаётся
+export function draftWasSent(raw: string | null, sent: string): boolean {
+  return parseDraft(raw, 'wish')?.text === sent
 }
 
 // Адрес экрана для отзыва: без «?…» (в ссылках входа там адрес сервера); у ссылок входа

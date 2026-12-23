@@ -2245,6 +2245,7 @@ h3 {
 }
 
 .feedback > .row,
+.feedback-restored,
 .feedback-result,
 .feedback-note {
   margin: 0;
