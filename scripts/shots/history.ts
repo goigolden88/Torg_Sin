@@ -6,14 +6,20 @@ import { api, Device, FEED, fits, HISTORY_COUNT, PASSWORD, pickPoint, SITE, slee
 // пари 2 Вера — Аня, права Аня (+900 ₽) — окончательно сразу; пари 3 Вера → Боря отозвано (Аня не
 // участвовала); событие Бори отменено им самим; событие Веры с её ставкой — идёт; пари 4 Аня — Гена —
 // решает гарант (не прошедшее); пари 5 Боря — Вера, прав Боря (+200 ₽), через час после пари 2. В комнате —
-// 5 у вкладки «История», прошедшее — внизу ленты (#169); «История» — итоги и список, «График итогов» (Р-57:
+// 8 у вкладки «История» (с тремя пари прошлых кварталов — ниже), прошедшее — внизу ленты (#169); «История» — итоги и список, «График итогов» (Р-57:
 // три точки, концы линий — «Итоги», подсказка последней точки), «С моим участием»; из «Истории» — пари,
-// «Назад» — снова «История»
+// «Назад» — снова «История».
+// Сезоны (Р-59): часы сервера — середина известного квартала, от дня запуска не зависят. Сначала ноябрь 2025
+// (Аня и Боря — поровну, +400 ₽), потом август 2026 (Боря +1 200 ₽ у Ани), потом ноябрь 2026 — пять споров выше.
+// Споров в нынешнем квартале ещё нет — выбрано «Всё время», и опрос сервера выбор не меняет; открыта заново —
+// «Квартал»; год и всё время; «Победители кварталов»
 export async function history(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`История, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
-  let shift = 0
-  const server = await startServer({ file: ':memory:', password: PASSWORD, port: 0, now: () => Date.now() + shift })
+  const QUARTERS = { autumn25: Date.UTC(2025, 10, 15, 9), summer26: Date.UTC(2026, 7, 15, 9), autumn26: Date.UTC(2026, 10, 15, 9) }
+  let shift = QUARTERS.autumn25 - Date.now()
+  const clock = () => Date.now() + shift
+  const server = await startServer({ file: ':memory:', password: PASSWORD, port: 0, now: clock })
   try {
     const room = await api<{ roomId: string; invite: string; key: string; memberId: string }>(server, '/rooms', '', {
       password: PASSWORD,
@@ -41,14 +47,35 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     // Нажимаемое на экране — не ниже 44 px
     const tall = async (where: string) => {
       const low = await host.eval<number>(
-        `[...document.querySelectorAll('.history a, .history label, .history summary, .room-tab')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
+        `[...document.querySelectorAll('.history a, .history label, .history summary, .history button, .room-tab')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).length`,
       )
       if (low > 0) throw new Error(`${where} на ${size.width} px: нажимаемого ниже 44 px — ${low}`)
     }
     // Замер (#174): строки «Итогов» и прошедшего не вылезают и не за краем окна
     const fit = async (where: string) => {
-      const bad = await host.eval<string[]>(fits('.lead-row, .lead-name, .lead-total, .history-row, .history-row > span, .history-filter label', '.history-filter'))
+      const bad = await host.eval<string[]>(fits('.lead-row, .lead-name, .lead-total, .history-row, .history-row > span, .history-filter label, .season-pick .seg-button, .season-pick .hint, .season-list li', '.history-filter, .season-pick .seg'))
       if (bad.length > 0) throw new Error(`${where} на ${size.width} px:\n${bad.join('\n')}`)
+    }
+    // Выбор периода (Р-59): три кнопки в одной строке, выбрана одна — label; под ними — caption
+    const picked = async (label: string, caption: string, where: string) => {
+      await host.waitIn('.season-pick .hint', caption)
+      const seg = await host.eval<{ tops: number[]; on: string[] }>(`(() => {
+        const all = [...document.querySelectorAll('.season-pick .seg-button')]
+        return { tops: all.map((b) => Math.round(b.getBoundingClientRect().top)), on: all.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.innerText.trim()) }
+      })()`)
+      if (seg.on.join() !== label) throw new Error(`${where} на ${size.width} px: выбрано «${seg.on.join()}», а нужно «${label}»`)
+      if (seg.tops.length !== 3 || new Set(seg.tops).size !== 1) throw new Error(`${where} на ${size.width} px: кнопки выбора не в строке — ${JSON.stringify(seg.tops)}`)
+    }
+    // «Итоги» (место, имя, сумма, основание) — ровно expected; концы линий графика — те же суммы
+    const totals = async (expected: string[], where: string) => {
+      const read = (js: string) => host.eval<string[]>(`${js}.map((t) => t.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim())`)
+      const rows = await read(`[...document.querySelectorAll('.history-totals .lead-row')].map((r) => r.innerText)`)
+      if (JSON.stringify(rows) !== JSON.stringify(expected)) throw new Error(`${where} на ${size.width} px: «Итоги» ${JSON.stringify(rows)}, а нужно ${JSON.stringify(expected)}`)
+      const ends = await read(`[...document.querySelectorAll('.totals-end')].map((el) => el.innerText)`)
+      const leads = await read(
+        `[...document.querySelectorAll('.history-totals .lead-row')].map((r) => r.querySelector('.lead-name').firstChild.textContent + (r.classList.contains('mine') ? ' (вы)' : '') + ' ' + r.querySelector('.lead-total strong').innerText)`,
+      )
+      if (JSON.stringify(ends) !== JSON.stringify(leads)) throw new Error(`${where} на ${size.width} px: концы линий ${JSON.stringify(ends)}, а «Итоги» ${JSON.stringify(leads)}`)
     }
     // «График итогов» (Р-57): подписи в конце линий и подсказка не вылезают и не за краем окна; подписи не
     // наезжают друг на друга и не выходят из рамки графика; конец каждой линии — итог из «Итогов»
@@ -92,19 +119,48 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
 
     // Споры через сервер: пари — принять сразу, «исход к» — через час после «приём до»
     const offer = async (key: string, takerKey: string | null, body: object) => {
-      const closesAt = Date.now() + shift + HOUR
+      const closesAt = clock() + HOUR
       const { offer } = await api<{ offer: { id: string } }>(server, `${rooms}/offers`, key, { closesAt, expectedAt: closesAt + HOUR, odds: { a: 1, b: 1 }, ...body })
       if (takerKey) await api(server, `${rooms}/offers/${offer.id}/accept`, takerKey, {})
       return offer.id
     }
     const mark = (id: string, key: string, winner: 'author' | 'taker') => api(server, `${rooms}/offers/${id}/mark`, key, { winner })
+
+    // Прошлые кварталы: ноябрь 2025 — Аня и Боря поровну, август 2026 — выиграл Боря
+    const boat = await offer(room.key, vera.key, { condition: 'Лодку успеем починить до льда', check: 'Спустим на воду', amount: 40000, to: vera.memberId, guarantor: gena.memberId })
+    const snow = await offer(borya.key, gena.key, { condition: 'Снег ляжет раньше декабря', check: 'Смотрим у маяка', amount: 40000, to: gena.memberId, guarantor: vera.memberId })
+    shift += 3 * HOUR
+    for (const [id, a, b] of [[boat, room.key, vera.key], [snow, borya.key, gena.key]]) {
+      await mark(id, a, 'author')
+      await mark(id, b, 'author')
+    }
+    shift = QUARTERS.summer26 - Date.now()
+    const swim = await offer(room.key, borya.key, { condition: 'Переплывём залив туда и обратно', check: 'Лодка рядом', amount: 120000, to: borya.memberId, guarantor: gena.memberId })
+    shift += 3 * HOUR
+    await mark(swim, room.key, 'taker')
+    await mark(swim, borya.key, 'taker')
+    shift = QUARTERS.autumn26 - Date.now()
+
+    // Нынешний квартал ещё пуст — «История» открыта на «Всём времени»; «Квартал» — «пока нет» вместо списка
+    await host.goto(roomHref)
+    await host.waitIn(HISTORY_COUNT, '3')
+    await host.press('История')
+    await picked('Всё время', 'Всё время: с первого окончательного спора', 'История: квартал пуст')
+    await host.press('Квартал')
+    await host.waitIn('.history-totals', 'В этом квартале окончательных споров пока нет')
+    await picked('Квартал', '4-й квартал 2026: 1 октября — 31 декабря, по московскому времени', 'История: пустой квартал')
+    if (await host.eval<boolean>(`!!document.querySelector('.history-totals .lead-row, .totals-chart')`)) throw new Error(`Пустой квартал на ${size.width} px: есть список или график`)
+    await noScroll('История: пустой квартал')
+    await host.shot('122g-pustoy-kvartal')
+    await host.press('Всё время')
+
     const lost = await offer(room.key, borya.key, { condition: 'Дойдём до маяка за день', check: 'Время по трекеру', amount: 30000, to: borya.memberId, guarantor: gena.memberId })
     const won = await offer(vera.key, room.key, { condition: 'На озере будет шторм', check: 'Прогноз и вид с берега', amount: 90000, to: room.memberId, guarantor: gena.memberId })
     const guarded = await offer(room.key, gena.key, { condition: 'Уха будет готова к восьми', check: 'Часы у костра', amount: 20000, to: gena.memberId, guarantor: borya.memberId })
     const revoked = await offer(vera.key, null, { condition: 'Боря первым увидит нерпу', check: 'Фото в общий чат', amount: 10000, to: borya.memberId, guarantor: gena.memberId })
     const fire = await offer(borya.key, vera.key, { condition: 'Костёр разожжём с одной спички, даже если всю ночь шёл дождь и дул ветер', check: 'Видео в чат', amount: 20000, to: vera.memberId, guarantor: gena.memberId })
     await api(server, `${rooms}/offers/${revoked}/revoke`, vera.key, {})
-    const closesAt = Date.now() + 24 * HOUR
+    const closesAt = clock() + 24 * HOUR
     const { event: cancelled } = await api<{ event: { id: string } }>(server, `${rooms}/events`, borya.key, {
       condition: 'Палатки поставим до темноты',
       check: 'Фото лагеря в чат',
@@ -133,23 +189,28 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await mark(guarded, room.key, 'author')
     await mark(guarded, gena.key, 'taker') // разошлись — решает гарант Боря
 
-    // Комната (#169): у вкладки «История» — 5; идущее — в ленте сверху, прошедшее — окончательными карточками внизу
+    // Экран открыт на «Всём времени»; в квартале появились споры — опрос сервера выбор не меняет
+    await host.waitIn(MAIN, 'Костёр разожжём с одной спички')
+    await picked('Всё время', 'Всё время: с первого окончательного спора', 'История: споры появились при открытом экране')
+
+    // Комната (#169): у вкладки «История» — 8; идущее — в ленте сверху, прошедшее — окончательными карточками внизу
     await host.goto(roomHref)
-    await host.waitIn(HISTORY_COUNT, '5')
+    await host.waitIn(HISTORY_COUNT, '8')
     await host.waitIn(GOING, 'Комары не дадут уснуть')
     await host.waitIn(FEED, 'Уха будет готова к восьми')
     const going = await host.eval<string>(`[...document.querySelectorAll(${JSON.stringify(GOING)})].map((c) => c.innerText).join('\\n')`)
     for (const text of ['Палатки поставим до темноты', 'Дойдём до маяка за день', 'На озере будет шторм', 'Боря первым увидит нерпу', 'Костёр разожжём с одной спички'])
       if (going.includes(text)) throw new Error(`Комната с прошедшим на ${size.width} px: «${text}» — среди идущих`)
     const finals = await host.eval<number>(`document.querySelectorAll('.feed-card.is-final').length`)
-    if (finals !== 5) throw new Error(`Комната с прошедшим на ${size.width} px: окончательных в ленте — ${finals}`)
+    if (finals !== 8) throw new Error(`Комната с прошедшим на ${size.width} px: окончательных в ленте — ${finals}`)
     await noScroll('Комната с вкладкой «История»')
     await tall('Комната с вкладкой «История»')
     await host.shot('121-komnata-istoriya')
 
-    // «История»: итоги по убыванию, прошедшее новое сверху с исходом и моим результатом
+    // «История»: выбран нынешний квартал (Р-59), итоги по убыванию, прошедшее новое сверху с исходом и моим результатом
     await host.press('История')
     await host.waitIn(MAIN, 'Итоги')
+    await picked('Квартал', '4-й квартал 2026: 1 октября — 31 декабря, по московскому времени', 'История')
     for (const text of [
       'Аня',
       '+600 ₽',
@@ -162,15 +223,12 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
       'Пари · исход: не состоялось — отозвано',
       'вы не участвовали',
       'Событие · исход: отменено',
-      'Все · 5',
-      'С моим участием · 2',
+      'Все · 8',
+      'С моим участием · 4',
     ])
       await host.waitIn(MAIN, text)
     await absent(MAIN, 'Комары не дадут уснуть', 'История')
     await absent(MAIN, 'Уха будет готова к восьми', 'История')
-    // «Итоги» (#174): место, имя, итог с основанием; первая — Аня (+600 ₽), свой — пометкой «вы»
-    const first = await host.eval<string>(`document.querySelector('.history-totals .lead-row').innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim()`)
-    if (!first.startsWith('1 Аня вы +600 ₽ по 2 пари')) throw new Error('Итоги: первая строка — ' + first)
     // Строка прошедшего — карточкой: «Пари · исход: …» и дата сверху, условие, «Ваш результат: …»
     const row = await host.eval<string>(`[...document.querySelectorAll('.history-row')].map((r) => r.innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim()).find((t) => t.includes('Дойдём до маяка')) ?? ''`)
     if (!/^Пари · исход: Не сбылось \d\d\.\d\d\.\d{4} Дойдём до маяка за день Ваш результат: −300 ₽$/.test(row)) throw new Error('История: строка пари — ' + row)
@@ -189,13 +247,8 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     if (!open) await host.eval(`document.querySelector('.totals-fold summary').click()`)
     await host.waitIn('.totals-ends', 'Аня (вы)')
     if ((await host.eval<number>(`document.querySelectorAll('.totals-line-mine').length`)) !== 1) throw new Error(`График итогов на ${size.width} px: своей линии нет`)
-    const ends = await host.eval<string[]>(
-      `[...document.querySelectorAll('.totals-end')].map((el) => el.innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim())`,
-    )
-    const leads = await host.eval<string[]>(
-      `[...document.querySelectorAll('.history-totals .lead-row')].map((r) => (r.querySelector('.lead-name').firstChild.textContent + (r.classList.contains('mine') ? ' (вы)' : '') + ' ' + r.querySelector('.lead-total strong').innerText).replace(/\\u00a0/g, ' ').trim())`,
-    )
-    if (JSON.stringify(ends) !== JSON.stringify(leads)) throw new Error(`График итогов на ${size.width} px: концы линий ${JSON.stringify(ends)}, а «Итоги» ${JSON.stringify(leads)}`)
+    // «Итоги» (#174) квартала: место, имя (свой — пометкой «вы»), итог с основанием; без споров — ноль
+    await totals(['1 Аня вы +600 ₽ по 2 пари', '2 Боря +500 ₽ по 2 пари', '3 Гена 0 ₽', '4 Вера −1 100 ₽ по 2 пари'], 'Итоги за квартал')
     // Касание последней точки (на компьютере — наведение): дата, спор, изменения итогов в нём
     await pickPoint(host, 1, size.width >= 1024)
     await host.waitIn('.totals-chart .chart-tip', 'Итоги в этом споре')
@@ -206,19 +259,66 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     await tall('График итогов')
     await chartFits('График итогов')
     await host.shot('122a-grafik-itogov')
-    if (size.width < 600) {
+    const narrow = async (where: string, shot: string) => {
+      if (size.width >= 600) return
       await host.resize({ name: '320', width: 320, height: 700 })
       await sleep(200)
-      await noScroll('История (320 px)')
-      await fit('История (320 px)')
-      await chartFits('График итогов (320 px)')
+      await noScroll(`${where} (320 px)`)
+      await tall(`${where} (320 px)`)
+      await fit(`${where} (320 px)`)
+      await chartFits(`${where}: график (320 px)`)
+      const tops = await host.eval<number[]>(`[...document.querySelectorAll('.season-pick .seg-button')].map((b) => Math.round(b.getBoundingClientRect().top))`)
+      if (new Set(tops).size !== 1) throw new Error(`${where} на 320 px: кнопки выбора не в строке — ${JSON.stringify(tops)}`)
+      await host.shot(shot)
       await host.resize(size)
       await sleep(200)
     }
+    await narrow('История', '122-istoriya')
+
+    // Год и всё время (Р-59): «Итоги» и график меняются вместе, точка графика не выбрана
+    const period = async (label: string, caption: string, count: number, expected: string[], shot: string) => {
+      await host.press(label)
+      await picked(label, caption, 'История')
+      await host.waitIn('.totals-fold summary', `окончательных споров — ${count}`)
+      await host.waitIn('.totals-chart .chart-tip', 'Нажмите на точку графика')
+      await totals(expected, `Итоги, «${label}»`)
+      await noScroll(`История, «${label}»`)
+      await tall(`История, «${label}»`)
+      await fit(`История, «${label}»`)
+      await chartFits(`График итогов, «${label}»`)
+      await host.shot(shot)
+    }
+    await period(
+      'Год',
+      '2026 год: 1 января — 31 декабря, по московскому времени',
+      4,
+      ['1 Боря +1 700 ₽ по 3 пари', '2 Гена 0 ₽', '3 Аня вы −600 ₽ по 3 пари', '4 Вера −1 100 ₽ по 2 пари'],
+      '122d-god',
+    )
+    await period(
+      'Всё время',
+      'Всё время: с первого окончательного спора',
+      6,
+      ['1 Боря +2 100 ₽ по 4 пари', '2 Аня вы −200 ₽ по 4 пари', '3 Гена −400 ₽ по 1 пари', '4 Вера −1 500 ₽ по 3 пари'],
+      '122e-vsyo-vremya',
+    )
+
+    // «Победители кварталов»: свёрнуты; раскрыты — новые сверху, поровну — оба, нынешнего квартала нет
+    await host.waitIn('.season-winners summary', 'кварталов со спорами — 2')
+    if (await host.eval<boolean>(`document.querySelector('.season-winners').open`)) throw new Error(`История на ${size.width} px: «Победители кварталов» раскрыты сразу`)
+    await host.eval(`document.querySelector('.season-winners summary').click()`)
+    await host.waitIn('.season-list', '3-й квартал 2026')
+    const winners = await host.eval<string[]>(`[...document.querySelectorAll('.season-list li')].map((li) => li.innerText.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim())`)
+    const right = ['3-й квартал 2026 — Боря, +1 200 ₽ по 1 пари', '4-й квартал 2025 — Аня, +400 ₽ по 1 пари; Боря, +400 ₽ по 1 пари']
+    if (JSON.stringify(winners) !== JSON.stringify(right)) throw new Error(`«Победители кварталов» на ${size.width} px: ${JSON.stringify(winners)}`)
+    await noScroll('Победители кварталов')
+    await fit('Победители кварталов')
+    await host.shot('122f-pobediteli')
+    await narrow('Победители кварталов', '122f-pobediteli')
 
     // «С моим участием» — только свои
     await host.press('С моим участием')
-    await host.waitCount('.history-list .history-row', 2)
+    await host.waitCount('.history-list .history-row', 4)
     await absent(MAIN, 'Боря первым увидит нерпу', 'История: с моим участием')
     await absent(MAIN, 'Палатки поставим до темноты', 'История: с моим участием')
     await noScroll('История: с моим участием')

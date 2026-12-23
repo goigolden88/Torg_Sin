@@ -89,13 +89,18 @@ function tone(amount: number): NumberPart['tone'] {
   return amount > 0 ? 'win' : amount < 0 ? 'loss' : ''
 }
 
+// Итог со знаком, основанием и цветом — одно число (список мест Leaders: «Расчёт» и «История»)
+export function signedPart(sum: SettleSumView, currency: string): NumberPart {
+  return { sum: signedSum(sum.amount, currency), basis: basisText(sum), tone: tone(sum.amount) }
+}
+
 export function portfolio(
   m: Pick<SettlementView['members'][number], 'total' | 'pending' | 'inPlay'>,
   currency: string,
 ): { total: NumberPart; pending: NumberPart; inPlay: NumberPart } {
   return {
-    total: { sum: signedSum(m.total.amount, currency), basis: basisText(m.total), tone: tone(m.total.amount) },
-    pending: { sum: signedSum(m.pending.amount, currency), basis: basisText(m.pending), tone: tone(m.pending.amount) },
+    total: signedPart(m.total, currency),
+    pending: signedPart(m.pending, currency),
     inPlay: { sum: sumText(m.inPlay.amount, currency), basis: basisText(m.inPlay), tone: '' },
   }
 }
