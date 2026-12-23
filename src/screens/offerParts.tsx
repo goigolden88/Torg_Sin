@@ -6,12 +6,15 @@ import { appealBlock, type CourtCase } from '../rules/appeal'
 import { currency as currencyOf, type CurrencyCode } from '../rules/currency'
 import { formatCountdown, formatDateTime } from '../rules/date'
 import {
+  AUCTION_MAX,
   auctionLatestEnd,
   bestBid,
+  checkOfferSubject,
   MAX_ODDS,
   MIN_ODDS,
   offerAmounts,
   offerAt,
+  offerGuarantor,
   offerNets,
   offerOutcome,
   offerStakes,
@@ -28,49 +31,99 @@ import type { OfferView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import { courtCaseOf, courtRoomOf } from './courtParts'
 import { money, nameOf } from './eventParts'
+import { inPlayMember } from './memberParts'
 import { spanText, viewTimes } from './paceParts'
 
 export function offerHref(roomId: string, offerId: string): string {
   return `#/room/${roomId}/offer/${offerId}`
 }
 
-// «Повторить» не состоявшийся торг (Р-37): «Предложить пари» с условиями пари offerId
+// «Повторить» прошедшее пари (Р-58): «Предложить пари» с условиями пари offerId
 export function repeatHref(roomId: string, offerId: string): string {
   return `#/room/${roomId}/offer/new?repeat=${encodeURIComponent(offerId)}`
 }
 
-// Форма «Повторить»: те же условие, «как проверяем», сторона, сумма, старт, шаг, о ком спор и гарант;
-// сроки — та же длительность торга от нового «сейчас» (вверх до минуты: поле — до минуты) и тот же
-// промежуток до «исход к». Человек может поправить до отправки
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+type Terms = { at: number; closesAt: number; expectedAt: number }
+
+// Сроки «Повторить» у обычного пари (Р-58): «приём до» и «исход к» — на одно и то же целое число дней вперёд
+// по календарю телефона, время суток прежнее. Шаг — сутки (приём был короче двух суток) или неделя: тот же день
+// недели. Сдвиг — наименьший, хоть ноль, при котором до «приём до» остаётся час, а у приёма короче двух часов —
+// половина его длины
+export function repeatTimes(o: Terms, now: number): { closesAt: number; expectedAt: number } {
+  const span = o.closesAt - o.at
+  const step = span < 2 * DAY ? 1 : 7
+  const left = span < 2 * HOUR ? span / 2 : HOUR
+  const shift = (ms: number, days: number) => {
+    const d = new Date(ms)
+    d.setDate(d.getDate() + days)
+    return d.getTime()
+  }
+  let days = 0
+  while (shift(o.closesAt, days) - now < left) days += step
+  return { closesAt: shift(o.closesAt, days), expectedAt: shift(o.expectedAt, days) }
+}
+
+// Сроки «Повторить» у торга (Р-58): та же длительность от «сейчас», вверх до минуты (поле — до минуты), но не
+// меньше 15 минут — иначе, пока форму правят, срок станет короче разрешённых 10 — и не дальше 3 дней, вниз до
+// минуты; промежуток до «исход к» — прежний
+const REPEAT_AUCTION_MIN = 15 * MINUTE
+export function repeatAuctionTimes(o: Terms, now: number): { closesAt: number; expectedAt: number } {
+  const same = Math.ceil((now + Math.max(REPEAT_AUCTION_MIN, o.closesAt - o.at)) / MINUTE) * MINUTE
+  const closesAt = Math.min(same, Math.floor((now + AUCTION_MAX) / MINUTE) * MINUTE)
+  return { closesAt, expectedAt: closesAt + (o.expectedAt - o.closesAt) }
+}
+
+// Форма «Повторить» (Р-58) глазами того, кто нажал: автор и третий участник — сторона, сумма и кэф автора,
+// принявший — свои (сторона обратная, кэф перевёрнут, обещания крест-накрест). «Кому» — соперник стороны, у
+// автора не принятого — прежний адресат; торг остаётся торгом без адресата, принявшему старт — сумма автора.
+// Вышедшие и «выбывшие» не подставляются; предмет спора и гарант — прежние, если их разрешают правила, иначе —
+// как в новой форме. Человек может поправить до отправки
 export type RepeatForm = {
   condition: string
   check: string
   side: 'yes' | 'no'
-  amount: number
-  start: number
-  step: number
+  odds: { a: number; b: number }
+  amount: number | null // на обещание — нет
+  auction: { start: number; step: number | null } | null // step null — обычные 10 % старта
+  promise: { mine: string; theirs: string } | null
+  to: string // '' — открытое
   subject: string // '' — ни о ком
   guarantor: string // '' — ведущий
   none: boolean // без гаранта
   closesAt: number
   expectedAt: number
 }
-export function repeatForm(o: OfferView, hostId: string, now: number): RepeatForm | null {
-  if (!o.auction) return null
-  const MINUTE = 60 * 1000
-  const closesAt = Math.ceil((now + Math.max(0, o.closesAt - o.at)) / MINUTE) * MINUTE
+export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatForm {
+  const me = room.memberId
+  const roles = roomRolesOf(room)
+  const taker = offerAt(offerState(o), now).accepted?.by ?? null
+  const flip = me !== o.authorId && me === taker
+  const inPlay = (id: string | null): id is string => room.members.some((m) => m.id === id && inPlayMember(m))
+
+  const side = flip ? (o.side === 'yes' ? 'no' : 'yes') : o.side
+  const rival = o.auction ? null : flip ? o.authorId : me === o.authorId ? (taker ?? o.to) : null
+  const to = inPlay(rival) ? rival : null
+  const subject = inPlay(o.subjectId) && checkOfferSubject({ subject: o.subjectId, side, to }, me, roles) === null ? o.subjectId : null
+  const g = o.guarantorId
+  const allowed = (g === null || inPlay(g)) && offerGuarantor({ to, guarantor: g, noGuarantor: g === null, subject }, me, roles).ok
+
   return {
     condition: o.condition,
     check: o.check,
-    side: o.side,
-    amount: o.amount,
-    start: o.auction.start,
-    step: o.auction.step,
-    subject: o.subjectId ?? '',
-    guarantor: o.guarantorId === null || o.guarantorId === hostId ? '' : o.guarantorId,
-    none: o.guarantorId === null,
-    closesAt,
-    expectedAt: closesAt + Math.max(0, o.expectedAt - o.closesAt),
+    side,
+    odds: o.auction || o.promise ? { a: 1, b: 1 } : flip ? { a: o.odds.b, b: o.odds.a } : o.odds,
+    amount: o.promise ? null : flip ? (stakesOf(o)?.taker ?? null) : o.amount,
+    auction: !o.auction ? null : flip ? { start: o.amount, step: null } : { start: o.auction.start, step: o.auction.step },
+    promise: !o.promise ? null : flip ? { mine: o.promise.taker, theirs: o.promise.author } : { mine: o.promise.author, theirs: o.promise.taker },
+    to: to ?? '',
+    subject: subject ?? '',
+    guarantor: allowed && g !== null && g !== room.hostId ? g : '',
+    none: allowed && g === null,
+    ...(o.auction ? repeatAuctionTimes(o, now) : repeatTimes(o, now)),
   }
 }
 
