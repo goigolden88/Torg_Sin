@@ -81,7 +81,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
             ) : (
               <ul className="history-rows">
                 {shown.map((x) => (
-                  <Row key={x.kind + x.id} room={room} item={x} />
+                  <HistoryRow key={x.kind + x.id} room={room} item={x} />
                 ))}
               </ul>
             )}
@@ -126,8 +126,9 @@ function Life({ room }: { room: SavedRoom }) {
 }
 
 // Строка прошедшего карточкой (Р-50, #174 — как окончательная в ленте): сверху «Пари · исход: Не сбылось» и
-// дата, ниже условие, справа «ваш результат» числом его цветом («−300 ₽», «вы не участвовали»)
-function Row({ room, item }: { room: SavedRoom; item: HistoryItem }) {
+// дата, ниже условие, справа «ваш результат» числом его цветом («−300 ₽», «вы не участвовали»). Она же — в
+// «Пари между вами» карточки участника (MemberScreen, Р-60)
+export function HistoryRow({ room, item }: { room: SavedRoom; item: HistoryItem }) {
   const href =
     item.kind === 'event'
       ? eventHref(room.id, item.id)
@@ -205,7 +206,7 @@ function Totals({ room, members, none }: { room: SavedRoom; members: readonly Me
       ) : (
         <>
           <p className="hint">По окончательным событиям и пари</p>
-          <Leaders room={room} members={members} />
+          <Leaders room={room} members={members} from="history" />
         </>
       )}
     </section>

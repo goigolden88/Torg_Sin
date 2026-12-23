@@ -12,7 +12,10 @@ import { api, Device, FEED, fits, HISTORY_COUNT, PASSWORD, pickPoint, SITE, slee
 // Сезоны (Р-59): часы сервера — середина известного квартала, от дня запуска не зависят. Сначала ноябрь 2025
 // (Аня и Боря — поровну, +400 ₽), потом август 2026 (Боря +1 200 ₽ у Ани), потом ноябрь 2026 — пять споров выше.
 // Споров в нынешнем квартале ещё нет — выбрано «Всё время», и опрос сервера выбор не меняет; открыта заново —
-// «Квартал»; год и всё время; «Победители кварталов»
+// «Квартал»; год и всё время; «Победители кварталов».
+// Карточка участника (Р-60): из «Итогов» по имени — счёт, пулы «против», «угадал(а)», выигрыш, список пари; своя;
+// пустая — у новичка с именем в 30 знаков, из «Участников»; «Назад» — в «Историю», «Расчёт», «Участники»; 320 px; у
+// друга счёт наоборот
 export async function history(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`История, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
@@ -336,6 +339,173 @@ export async function history(cdp: Cdp, size: Size, startServer: ServerModule['s
     // Прямая ссылка на прошедшее событие — открывается как раньше
     await host.goto(`${roomHref}/event/${cancelled.id}`)
     await host.waitText('отменено — ставки возвращены')
+
+    // Карточка участника (Р-60). Ещё споры: три пари Ани с Борей (одно — на обещание), права Аня; три пула —
+    // Аня против Бори, Боря против Ани и оба в плюсе
+    const pool = async (condition: string, bets: [string, '1' | '2', number][]) => {
+      const closes = clock() + HOUR
+      const { event } = await api<{ event: { id: string } }>(server, `${rooms}/events`, room.key, { condition, check: 'Смотрим все вместе', closesAt: closes, expectedAt: closes + HOUR })
+      for (const [key, outcome, amount] of bets) await api(server, `${rooms}/events/${event.id}/bets`, key, { outcome, amount })
+      return async () => {
+        await api(server, `${rooms}/events/${event.id}/propose`, room.key, { outcome: '1' })
+        for (const [key] of bets) if (key !== room.key) await api(server, `${rooms}/events/${event.id}/agree`, key, {})
+      }
+    }
+    const between = { to: borya.memberId, guarantor: gena.memberId, check: 'Смотрим вместе' }
+    const more = [
+      await offer(room.key, borya.key, { ...between, condition: 'Палатку соберу за пять минут', amount: 50000 }),
+      await offer(room.key, borya.key, { ...between, condition: 'Рюкзак легче десяти кило', amount: 10000 }),
+      await offer(room.key, borya.key, { ...between, condition: 'Боря проспит рассвет', promise: 'мою посуду весь поход', takerPromise: 'варю кофе до конца похода' }),
+    ]
+    const pools = [
+      await pool('Увидим лося', [[room.key, '1', 40000], [borya.key, '2', 40000]]),
+      await pool('Рыбы хватит на всех', [[room.key, '2', 30000], [borya.key, '1', 30000]]),
+      await pool('Дойдём без карты', [[room.key, '1', 10000], [borya.key, '1', 10000], [vera.key, '2', 20000]]),
+    ]
+    shift += 3 * HOUR
+    for (const id of more) for (const key of [room.key, borya.key]) await mark(id, key, 'author')
+    for (const close of pools) await close()
+
+    const CARD = '.member-card'
+    // Замер карточки: прокрутки вбок нет, нажимаемое не ниже 44 px, надписи не вылезают
+    const cardFits = async (device: Device, where: string) => {
+      await device.eval('document.fonts.ready.then(() => true)')
+      const bad = await device.eval<string[]>(fits(`${CARD} .room-title, ${CARD} section, ${CARD} section > *, ${CARD} .history-row, ${CARD} .history-row > span`, `${CARD} .fold`))
+      const low = await device.eval<string[]>(
+        `[...document.querySelectorAll('${CARD} a, ${CARD} button')].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).map((b) => 'ниже 44 px: «' + b.innerText + '»')`,
+      )
+      const scroll = await device.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+      if (scroll > 0) bad.push(`прокрутка вбок ${scroll} px`)
+      if (bad.length + low.length > 0) throw new Error(`${where}:\n${[...bad, ...low].join('\n')}`)
+    }
+    const hashEnds = async (device: Device, end: string, where: string) => {
+      const at = await device.eval<string>('location.hash')
+      if (!at.endsWith(end)) throw new Error(`${where} на ${size.width} px: адрес ${at}, а нужен …${end}`)
+    }
+    // Имя-ссылка в списке selector: нажать, дождаться карточки
+    const openCard = async (device: Device, selector: string, name: string, from: string) => {
+      const done = await device.eval<boolean>(`(() => {
+        const link = [...document.querySelectorAll(${JSON.stringify(selector)} + ' a.member-link')].find((a) => a.textContent === ${JSON.stringify(name)})
+        if (!link || link.getBoundingClientRect().height < 44) return false
+        link.click()
+        return true
+      })()`)
+      if (!done) throw new Error(`${from} на ${size.width} px: имя «${name}» — не ссылка не ниже 44 px`)
+      await device.waitIn(`${CARD} .room-title`, name)
+      await hashEnds(device, `?from=${from}`, 'Карточка участника')
+    }
+
+    // «Итоги» → имя друга → счёт
+    await host.goto(historyHref)
+    await host.waitIn(MAIN, 'Дойдём без карты')
+    await tall('История: имена ссылками')
+    await fit('История: имена ссылками')
+    // Имя-ссылка строку не раздула: выше обычной двухстрочной (сумма и основание) она не стала
+    const rowHeight = await host.eval<number>(`Math.max(...[...document.querySelectorAll('.history-totals .lead-row')].map((r) => r.getBoundingClientRect().height))`)
+    if (rowHeight > 68) throw new Error(`«Итоги» на ${size.width} px: строка ${rowHeight} px`)
+    await host.shot('122h-itogi-imena')
+    await openCard(host, '.history-totals', 'Боря', 'history')
+    for (const text of [
+      'Вы 3 : 2 Боря',
+      '5 пари между вами, 1 — на обещание',
+      '−900 ₽ — ваш итог по 4 пари',
+      'В пулах — вы 1 : 1 Боря',
+      'пулы, где один из вас в плюсе, а другой в минусе',
+      'Угадал(а) 6 из 10',
+      '2 из 3 пулов, 4 из 7 пари',
+      '+1 200 ₽',
+      'Переплывём залив туда и обратно',
+      'За всё время',
+    ])
+      await host.waitIn(CARD, text)
+    if ((await host.eval<number>(`document.querySelectorAll('${CARD} .history-row').length`)) !== 0) throw new Error('Карточка: список пари раскрыт сразу')
+    await cardFits(host, `Карточка друга на ${size.width} px`)
+    await host.shot('123a-kartochka')
+    await host.press('Список пари')
+    await host.waitCount(`${CARD} .history-row`, 5)
+    const last = await host.eval<string>(`document.querySelector('${CARD} li:last-child .history-row').innerText`)
+    if (!last.includes('Переплывём залив')) throw new Error('Карточка: старое пари — не последним: ' + last)
+    await cardFits(host, `Карточка друга, список пари на ${size.width} px`)
+    await host.shot('123b-kartochka-spisok')
+    // Пари из списка открывается; «Назад» с него — в «Историю», как у любого прошедшего
+    await host.eval(`document.querySelector('${CARD} .history-row').click()`)
+    await host.waitText('окончательно')
+    if (!(await host.eval<string>('location.hash')).includes('/offer/')) throw new Error(`Карточка на ${size.width} px: пари из списка не открылось`)
+    await host.press('← Назад')
+    await host.waitIn(MAIN, 'Прошедшие события, пари, лоты и выборы')
+    await openCard(host, '.history-totals', 'Боря', 'history')
+    await host.press('← Назад')
+    await host.waitIn(MAIN, 'Прошедшие события, пари, лоты и выборы')
+
+    // Своя карточка — без счёта между вами и пулов «против»
+    await openCard(host, '.history-totals', 'Аня', 'history')
+    await host.waitIn(CARD, 'Угадал(а)')
+    await absent(CARD, 'между вами', 'Своя карточка')
+    await absent(CARD, 'В пулах', 'Своя карточка')
+    await cardFits(host, `Своя карточка на ${size.width} px`)
+    await host.shot('123c-kartochka-svoya')
+
+    // «Расчёт» → имя → «Назад» — снова «Расчёт»
+    await host.goto(`${roomHref}/settle`)
+    await host.waitIn('.settle-all .lead-row', '₽')
+    await openCard(host, '.settle-all', 'Боря', 'settle')
+    await host.press('← Назад')
+    await host.waitText('Участники по итогу')
+    await hashEnds(host, '/settle', '«Назад» с карточки')
+
+    // Новичок с именем в 30 знаков: из «Участников» — пустая карточка, «Назад» — снова «Участники»
+    const LONG = 'АлександрийКонстантинопольский'
+    const long = await join(LONG)
+    await host.goto(`${roomHref}/members`)
+    await host.waitIn('.room-members .members', LONG)
+    await host.shot('123d-uchastniki-imena')
+    await openCard(host, '.room-members .members', LONG, 'members')
+    for (const text of ['Пари между вами ещё не было', 'Законченных пулов и пари пока нет', 'Выигрышей пока нет']) await host.waitIn(CARD, text)
+    await absent(CARD, 'В пулах', 'Пустая карточка')
+    await cardFits(host, `Пустая карточка на ${size.width} px`)
+    await host.shot('123e-kartochka-pusto')
+    await host.press('← Назад')
+    await host.waitIn('.room-members .members', LONG)
+    await hashEnds(host, '/members', '«Назад» с карточки')
+
+    // Незнакомый номер — «Нет такого участника»; по прямой ссылке «Назад» — в «Историю»
+    await host.goto(`${roomHref}/member/net-takogo`)
+    await host.waitText('Нет такого участника')
+    await host.press('← Назад')
+    await host.waitIn(MAIN, 'Прошедшие события, пари, лоты и выборы')
+    await hashEnds(host, '/history', '«Назад» по прямой ссылке')
+
+    // Карточка со счётом у длинного имени — и на 320 px
+    const against = await offer(room.key, long.key, { condition: 'Проснёмся раньше чаек', check: 'По будильнику', amount: 15000, to: long.memberId, guarantor: gena.memberId })
+    const settled = await pool('Чайник закипит первым', [[room.key, '1', 25000], [long.key, '2', 25000]])
+    shift += 3 * HOUR
+    for (const key of [room.key, long.key]) await mark(against, key, 'taker')
+    await settled()
+    await host.goto(`${roomHref}/member/${long.memberId}`)
+    await host.waitIn(CARD, `Вы 0 : 1 ${LONG}`)
+    await host.waitIn(CARD, `В пулах — вы 1 : 0 ${LONG}`)
+    await host.press('Список пари')
+    await cardFits(host, `Карточка с длинным именем на ${size.width} px`)
+    if (size.width < 600) {
+      await host.resize({ name: '320', width: 320, height: 700 })
+      await cardFits(host, 'Карточка с длинным именем на 320 px')
+      await host.shot('123f-kartochka-dlinnoe-imya')
+      for (const [href, selector] of [[historyHref, '.history-totals'], [`${roomHref}/members`, '.room-members .members']]) {
+        await host.goto(href)
+        await host.waitIn(selector, LONG)
+        await noScroll(`Имена ссылками, 320 px, ${selector}`)
+      }
+      await host.resize(size)
+    }
+
+    // У друга — тот же счёт наоборот, деньги с другим знаком
+    const friend = await Device.open(cdp, size, 'Боря')
+    const { token: friendToken } = await api<{ token: string }>(server, `${rooms}/device`, room.key, { member: borya.memberId })
+    await friend.goto(`${SITE}#/device/${room.roomId}/${friendToken}?server=${encodeURIComponent(server.url)}`)
+    await friend.press('Открыть комнату здесь')
+    await friend.waitText('Участники')
+    await friend.goto(`${roomHref}/member/${room.memberId}`)
+    for (const text of ['Вы 2 : 3 Аня', '+900 ₽ — ваш итог по 4 пари', 'В пулах — вы 1 : 1 Аня']) await friend.waitIn(CARD, text)
   } finally {
     await server.close()
   }

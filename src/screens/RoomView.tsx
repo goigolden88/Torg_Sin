@@ -73,6 +73,7 @@ import { RoomFeed } from './RoomFeed'
 import { isPoints, settleHref, signedSum } from './settleParts'
 import { usePoll } from './usePoll'
 import { serverTime, useRoom, useServerNow, type Clock } from './useRoom'
+import { memberHref } from './versusParts'
 
 type Panel = 'none' | 'invite' | 'device'
 
@@ -301,7 +302,7 @@ type MemberAct = 'drop' | 'restore' | 'pass' | 'take'
 
 const CONFIRM_LABEL: Record<MemberAct, string> = { drop: 'Да, пометить', restore: 'Да, снять', pass: 'Да, передать', take: 'Да, взять' }
 
-// Участник в списке: имя, «ведущий», «вы», «вышел» / «выбыл»; под ведущим — «заходил <когда>» (Р-42). Ведущему —
+// Участник в списке: имя — ссылка на его карточку (Р-60), «ведущий», «вы», «вышел» / «выбыл»; под ведущим — «заходил <когда>» (Р-42). Ведущему —
 // «Пометить „выбыл“» / «Снять „выбыл“» (dropAction) и «Передать ведение» (passAction); остальным в строке
 // ведущего — «Взять ведение» (7 дней не заходил) или подпись «Взять ведение можно с …» (больше суток; takeState).
 // Всё — с подтверждением; отказ сервера — его текстом под строкой (на «Взять ведение» — с датой «можно с»)
@@ -374,7 +375,9 @@ function Member({
 
   return (
     <li className="member">
-      <span>{member.name}</span>
+      <a className="member-link" href={memberHref(room.id, member.id, 'members')}>
+        {member.name}
+      </a>
       {isHostRow && <span className="badge">ведущий</span>}
       {member.id === room.memberId && <span className="badge muted">вы</span>}
       {mark && <span className="badge muted">{mark}</span>}
