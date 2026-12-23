@@ -55,9 +55,11 @@ export function MemberScreen({ room, memberId, from, onUpdate }: { room: SavedRo
       <p className="hint">За всё время, по окончательным исходам. Выбор «Квартал · Год» в «Истории» здесь не действует.</p>
       <div className="member-parts">
         {card.duel && <DuelBlock room={room} duel={card.duel} name={member.name} now={now} />}
-        {card.pools && <PoolsBlock score={card.pools} name={member.name} />}
-        <GuessedBlock guessed={card.guessed} />
-        <BestBlock room={room} best={card.best} />
+        <div className="member-facts">
+          {card.pools && <PoolsBlock score={card.pools} name={member.name} />}
+          <GuessedBlock guessed={card.guessed} />
+          <BestBlock room={room} best={card.best} />
+        </div>
       </div>
     </div>
   )

@@ -147,6 +147,15 @@ export async function members(cdp: Cdp, size: Size, startServer: ServerModule['s
     if (goshaRow.includes('Пометить')) throw new Error('у вышедшего — кнопка «Пометить»: ' + goshaRow)
     await host.shot('188-uchastniki-posle')
 
+    // Карточки вышедшего и «выбывшего» (Р-60) открываются по имени, с той же пометкой; «Назад» — «Участники»
+    for (const [name, mark] of [['Гоша', 'вышел'], ['Вера', 'выбыл']]) {
+      await host.press(name)
+      const title = await host.waitIn('.member-card .room-title', mark)
+      if (!title.includes(name)) throw new Error(`Карточка «${name}» на ${size.width} px: ${title}`)
+      await host.press('← Назад')
+      await waitRow(host, name, mark)
+    }
+
     // Гоша просится снова тем же именем — у ведущей «Похож на вышедшего» и два выбора вместо «Впустить»
     await api(server, `${rooms}/join`, '', { invite: room.invite, name: 'Гоша' })
     await host.waitText('Похож на вышедшего „Гоша“ (вышел ')
