@@ -245,7 +245,7 @@ const SCENARIOS: Scenario[] = [
     about: 'лента комнаты: все споры, «ждут вас» сверху, числа с основанием, фильтры, «+ Спор», «Участники», «Нет» с карточки, лента рядом со спором (F1–F6)',
     perSize: (c, size) => feed(c.cdp, size, c.startServer),
   },
-  { name: 'outcomes', about: 'исход события: предложение, возражение, решение, голосование, согласие, окончательно (24–32, 38–41)', perSize: (c, size) => outcomes(c.cdp, size, c.startServer) },
+  { name: 'outcomes', about: 'исход события: предложение, возражение, решение, голосование, согласие, окончательно, «Повторить» (24–32b, 38–41)', perSize: (c, size) => outcomes(c.cdp, size, c.startServer) },
   { name: 'offers', about: 'пари: новое, принять, встречное, отозвать, список (43–54)', perSize: (c, size) => offers(c.cdp, size, c.startServer) },
   { name: 'offer-outcomes', about: 'исход пари: отметки сторон, гарант, новый гарант, окончательно (55–63)', perSize: (c, size) => offerOutcomes(c.cdp, size, c.startServer) },
   { name: 'courts', about: 'апелляция и суд по событию и по пари (80–90)', perSize: (c, size) => courts(c.cdp, size, c.startServer) },
