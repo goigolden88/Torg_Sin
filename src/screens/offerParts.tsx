@@ -70,7 +70,7 @@ export function repeatTimes(o: Terms, now: number): { closesAt: number; expected
 // Сроки «Повторить» у торга (Р-58): та же длительность от «сейчас», вверх до минуты (поле — до минуты), но не
 // меньше 15 минут — иначе, пока форму правят, срок станет короче разрешённых 10 — и не дальше 3 дней, вниз до
 // минуты; промежуток до «исход к» — прежний
-const REPEAT_AUCTION_MIN = 15 * MINUTE
+export const REPEAT_AUCTION_MIN =15 * MINUTE
 export function repeatAuctionTimes(o: Terms, now: number): { closesAt: number; expectedAt: number } {
   const same = Math.ceil((now + Math.max(REPEAT_AUCTION_MIN, o.closesAt - o.at)) / MINUTE) * MINUTE
   const closesAt = Math.min(same, Math.floor((now + AUCTION_MAX) / MINUTE) * MINUTE)

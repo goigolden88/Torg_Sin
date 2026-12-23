@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, FEED, PASSWORD, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, fits, PASSWORD, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Лот» (#120, Р-38; устройством пула — #171). Свой запасной сервер с подставными часами: конец торга — сдвигом
 // часов. Комната «Чердак»: Аня — ведущая, Боря, Вера, Гена, Дима; на устройства Бори, Веры и Гены — ссылкой
@@ -7,7 +7,8 @@ import { api, confirmTwice, Device, FEED, PASSWORD, SITE, ticketInView, type Cdp
 // перебили; ставки — с фильтром и порядком. Лот 2 «Палатка» — через сервер, Гена — 2 000 ₽. Лот 3
 // «Лыжи» у Веры — без ставок. Конец торга — сдвигом часов: Боря «Передал» лот 1, Гена «Получил» — долг в
 // «Расчёте»; лот 2 Боря «Передал» (через сервер), Гена «Не получил» — суд, Вера голосует; лот 3 — «не
-// продан» в «Истории»
+// продан» в «Истории». «Повторить» (Р-58, #215) полученный лот 1 — у Бори (продавец), у Гены и Веры его нет: форма
+// заполнена, выставлен новый лот
 export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Лоты, ${size.width} px`)
   const MINUTE = 60 * 1000
@@ -70,7 +71,7 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
         `[...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input')?.value ?? ''`,
       )
     const serverLots = async () =>
-      ((await (await fetch(server.url + rooms, { headers: { Authorization: 'Bearer ' + room.key } })).json()) as { lots?: { id: string; title: string; status: string }[] }).lots ?? []
+      ((await (await fetch(server.url + rooms, { headers: { Authorization: 'Bearer ' + room.key } })).json()) as { lots?: { id: string; title: string; status: string; at: number; closesAt: number }[] }).lots ?? []
     // Поле datetime-local — местное время, до минуты (часы сценария и Chrome — одни)
     const localInput = (ms: number) => {
       const d = new Date(ms)
@@ -191,6 +192,7 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     const sellerActs = await visible(boryaPhone)
     if (!sellerActs.includes('Передал') || !sellerActs.includes('Не смогу передать')) throw new Error('Продавцу после торга нет отметок: ' + sellerActs.join(', '))
     if (sellerActs.includes('Снять лот')) throw new Error('После торга со ставками есть «Снять лот»')
+    if (sellerActs.includes('Повторить')) throw new Error('«Повторить» у лота, который ждёт передачи')
     await noScroll(boryaPhone, 'Лот у продавца после торга')
     await boryaPhone.shot('163-lot-prodavec')
     await boryaPhone.press('Передал')
@@ -210,6 +212,60 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     await genaPhone.waitIn('.event-main', 'получен — долг Гена → Боря: 1 500 ₽')
     await noScroll(genaPhone, 'Лот получен')
     await genaPhone.shot('164a-lot-poluchen')
+
+    // «Повторить» (Р-58, #215) — только продавцу: у покупателя (Гена) и у третьей (Вера) кнопки нет
+    if ((await visible(genaPhone)).includes('Повторить')) throw new Error('«Повторить» лот — у покупателя')
+    await veraPhone.goto(lotHref(bike))
+    await veraPhone.waitIn('.event-main', 'получен — долг Гена → Боря: 1 500 ₽')
+    if ((await visible(veraPhone)).includes('Повторить')) throw new Error('«Повторить» чужой лот — у Веры')
+    // По адресу чужой лот — тоже нет: форма пустая, без подсказки
+    const NOTE = 'Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.'
+    const hasNote = (device: Device) => device.eval<boolean>(`document.body.innerText.includes(${JSON.stringify(NOTE)})`)
+    for (const id of [bike, 'net-takogo']) {
+      await veraPhone.goto(`${SITE}#/room/${room.roomId}/lot/new?repeat=${id}`)
+      await veraPhone.waitText('Лот — торг: кто даст больше к концу')
+      if ((await fieldValue(veraPhone, 'Название')) !== '' || (await hasNote(veraPhone))) throw new Error('Повтор чужого лота или лота, которого нет: форма не пустая')
+    }
+    // Замер на ширинах от 320 px: без прокрутки вбок, надписи и кнопки влезают
+    const widths = size.width < 600 ? [320, 360] : [768, 1024, 1920]
+    const measure = async (where: string) => {
+      for (const width of widths) {
+        await boryaPhone.resize({ name: String(width), width, height: 800 })
+        const scroll = await boryaPhone.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        if (scroll > 0) throw new Error(`${where} на ${width} px: прокрутка вбок ${scroll} px`)
+        const bad = await boryaPhone.eval<string[]>(fits('.lot .button, .event-form .button, .event-form > .hint, .event-form .field > span', '.event-form .row'))
+        if (bad.length > 0) throw new Error(`${where} на ${width} px: ${bad.join('; ')}`)
+      }
+      await boryaPhone.resize(size)
+    }
+    // Продавец (Боря): кнопка не ниже 44 px; форма — прежние название, описание, старт и шаг, торг той же длины
+    await boryaPhone.goto(lotHref(bike))
+    await boryaPhone.waitText('Повторить')
+    const height = await boryaPhone.eval<number>(
+      `[...document.querySelectorAll('a.button')].find((b) => b.offsetParent !== null && b.innerText.trim() === 'Повторить')?.getBoundingClientRect().height ?? 0`,
+    )
+    if (height < 44) throw new Error(`«Повторить» лот на ${size.width} px: ${height} px, а нужно не ниже 44`)
+    await noScroll(boryaPhone, 'Лот с «Повторить»')
+    await boryaPhone.shot('164b-lot-povtorit-knopka')
+    await measure('Лот с «Повторить»')
+    await boryaPhone.press('Повторить')
+    await boryaPhone.waitText(NOTE)
+    const form = [await fieldValue(boryaPhone, 'Название'), await fieldValue(boryaPhone, 'Старт, ₽'), await fieldValue(boryaPhone, 'Шаг, ₽'), await boryaPhone.value('.lot-form textarea')]
+    expectRows('форма «Повторить»', form, ['Велосипед «Кама»', '1000', '100', 'Синий, 2015 год, звонок в подарок. Забрать на даче'])
+    const old = (await serverLots()).find((l) => l.id === bike)
+    const span = new Date(await fieldValue(boryaPhone, 'Конец торга')).getTime() - (Date.now() + shift)
+    if (!old || Math.abs(span - (old.closesAt - old.at)) > 2 * MINUTE) throw new Error(`«Повторить» лот: торг ${span / MINUTE} мин, а был ${old && (old.closesAt - old.at) / MINUTE}`)
+    await noScroll(boryaPhone, 'Форма «Повторить» лота')
+    await boryaPhone.shot('164c-lot-povtorit-forma')
+    await measure('Форма «Повторить» лота')
+    // Выставить — новый лот: торг идёт, ставок нет, «Повторить» у него нет
+    await boryaPhone.press('Выставить')
+    await boryaPhone.waitIn(MODAL, 'Выставить лот?')
+    await confirmTwice(boryaPhone, 'Ставок пока нет')
+    await boryaPhone.waitIn(BEST, 'старт · ставок нет')
+    if ((await visible(boryaPhone)).includes('Повторить')) throw new Error('«Повторить» у только что выставленного лота')
+    const bikes = (await serverLots()).filter((l) => l.title === 'Велосипед «Кама»')
+    if (bikes.length !== 2) throw new Error('Повторённый лот на сервере: ' + JSON.stringify(bikes))
 
     // Лот 2: Боря «Передал» через сервер, Гена «Не получил» — суд
     await api(server, `${rooms}/lots/${tent.id}/handed`, borya.key, {})

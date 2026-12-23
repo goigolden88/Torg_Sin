@@ -4,7 +4,8 @@
 // тот же номер запроса: двойное нажатие и повтор после «нет связи» дают один лот (Р-13). Отказ сервера —
 // текстом под формой, введённое остаётся. Проверка до отправки — правила (checkLotInput, checkLotTimes на
 // часах сервера). Enter отправляет, Esc — в комнату (из окна — закрывает окно). Шапка — «Новый спор» с
-// переключателем видов (head, NewDispute, #172)
+// переключателем видов (head, NewDispute, #172). repeat — «Повторить» свой прошедший лот (Р-58): условия на
+// месте, торг той же длительности (repeatLotForm)
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createLot } from '../api'
 import { auctionStep } from '../rules/auction'
@@ -14,8 +15,9 @@ import { MAX_EVENT_TEXT } from '../rules/event'
 import { BAD_LOT_START, BAD_LOT_STEP, checkLotInput, checkLotTimes, MAX_LOT_TITLE, NEED_LOT_END, type LotInput } from '../rules/lot'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
-import type { SavedRoom } from '../store/db'
+import { savedLots, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
+import { REPEAT_NOTE, repeatLotForm } from './disputeParts'
 import { lotHref, lotSummary } from './lotParts'
 import { latestEndLine, unitsText } from './offerParts'
 import { serverTime, useRoom } from './useRoom'
@@ -24,15 +26,30 @@ const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 const UNKNOWN_CURRENCY = 'Валюта комнаты незнакома этой версии сайта — обновите страницу'
 
-export function NewLot({ room, head, onUpdate }: { room: SavedRoom; head: ReactNode; onUpdate: (room: SavedRoom) => void }) {
+export function NewLot({
+  room,
+  repeat,
+  head,
+  onUpdate,
+}: {
+  room: SavedRoom
+  repeat?: string
+  head: ReactNode
+  onUpdate: (room: SavedRoom) => void
+}) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const code = isCurrencyCode(room.currency) ? room.currency : null
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [start, setStart] = useState('')
-  const [step, setStep] = useState<string | null>(null) // null — подставлен 10 % старта
+  // «Повторить» (Р-58): условия своего прошедшего лота; лота на устройстве нет или он чужой — пустая форма
+  const [again] = useState(() => {
+    const source = repeat ? savedLots(room).find((l) => l.id === repeat && l.sellerId === room.memberId) : undefined
+    return source ? repeatLotForm(source, serverTime(clock)) : null
+  })
+  const [title, setTitle] = useState(again?.title ?? '')
+  const [description, setDescription] = useState(again?.description ?? '')
+  const [start, setStart] = useState(again && code ? unitsText(again.start, code) : '')
+  const [step, setStep] = useState<string | null>(again && code ? unitsText(again.step, code) : null) // null — подставлен 10 % старта
   // Подсказка конца торга — через сутки к ровному часу
-  const [closes, setCloses] = useState(() => toLocalInput(Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
+  const [closes, setCloses] = useState(() => toLocalInput(again?.closesAt ?? Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<LotInput | null>(null)
   const [busy, setBusy] = useState(false)
@@ -110,6 +127,7 @@ export function NewLot({ room, head, onUpdate }: { room: SavedRoom; head: ReactN
   return (
     <div className="card event-form lot-form">
       {head}
+      {again && <p className="hint">{REPEAT_NOTE}</p>}
       <p className="hint">Вещь, цифровой товар или услуга: участники перебивают друг друга, лучшая ставка к концу торга покупает. Передача — вне приложения.</p>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}
