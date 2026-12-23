@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSend, cleanMeta, FEEDBACK_URL, feedbackBody, feedbackResult, KINDS, LATER, screenOf } from './feedbackParts'
+import { canSend, cleanMeta, draftToSave, draftWasSent, FEEDBACK_URL, feedbackBody, feedbackResult, KINDS, LATER, parseDraft, screenOf } from './feedbackParts'
 
 const META = { version: '1.5', build: '17.12 10:00 · abcdef1', screen: 'settings', width: '390', theme: 'dark', browser: 'Mozilla/5.0' }
 
@@ -64,6 +64,45 @@ describe('отзыв: тело запроса', () => {
 
   it('незнакомые поля сведений не идут', () => {
     expect(cleanMeta({ version: '1.5', room: 'Шашлыки' } as never)).toEqual({ version: '1.5' })
+  })
+})
+
+describe('отзыв: черновик', () => {
+  it('сохранили — вернулось то же, с пробелами по краям', () => {
+    const draft = { kind: 'idea', text: ' Хочу график \n', name: 'Гена' } as const
+    expect(parseDraft(draftToSave(draft), 'wish')).toEqual(draft)
+  })
+
+  it('хранятся только вид, текст и подпись', () => {
+    const extra = { kind: 'bug', text: 'упало', name: '', trap: 'x', meta: META } as const
+    expect(JSON.parse(draftToSave(extra) ?? '')).toEqual({ kind: 'bug', text: 'упало', name: '' })
+  })
+
+  it('пустой текст или одни пробелы — черновика нет', () => {
+    expect(draftToSave({ kind: 'bug', text: '', name: 'Гена' })).toBeNull()
+    expect(draftToSave({ kind: 'bug', text: ' \n ', name: 'Гена' })).toBeNull()
+    expect(parseDraft('{"kind":"bug","text":"  ","name":"Гена"}', 'wish')).toBeNull()
+  })
+
+  it('нет сохранённого или мусор — черновика нет', () => {
+    for (const raw of [null, '', 'не JSON', '{"kind":', 'null', '5', '"текст"', '[]', '{}', '{"text":5}']) expect(parseDraft(raw, 'wish')).toBeNull()
+  })
+
+  it('незнакомый вид — по месту входа, текст остаётся; подпись не строкой — пустая', () => {
+    expect(parseDraft('{"kind":"praise","text":"Спасибо","name":7}', 'bug')).toEqual({ kind: 'bug', text: 'Спасибо', name: '' })
+  })
+
+  it('текст обрезается до 2000, подпись — до 60', () => {
+    const draft = parseDraft(JSON.stringify({ kind: 'bug', text: 'я'.repeat(2500), name: 'Б'.repeat(80) }), 'wish')
+    expect(draft).toEqual({ kind: 'bug', text: 'я'.repeat(2000), name: 'Б'.repeat(60) })
+  })
+
+  it('стереть — только если сохранён отправленный текст', () => {
+    const raw = draftToSave({ kind: 'wish', text: 'Первый отзыв ', name: '' })
+    expect(draftWasSent(raw, 'Первый отзыв ')).toBe(true)
+    expect(draftWasSent(raw, 'Второй отзыв')).toBe(false)
+    expect(draftWasSent(null, 'Первый отзыв ')).toBe(false)
+    expect(draftWasSent('мусор', 'Первый отзыв ')).toBe(false)
   })
 })
 

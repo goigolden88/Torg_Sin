@@ -1,5 +1,5 @@
 // Настройки устройства (не данные комнат): адрес сервера, пароль компании, свёрнутое меню,
-// закрытая заметка «экран „Домой“», прочитанное в «Что нового» — в localStorage, не в IndexedDB
+// закрытая заметка «экран „Домой“», прочитанное в «Что нового», черновик отзыва — в localStorage, не в IndexedDB
 import { DEFAULT_SERVER, normalizeServer } from './rules/address'
 
 const SERVER_KEY = 'torgsin.server'
@@ -7,6 +7,29 @@ const PASSWORD_KEY = 'torgsin.password'
 const NAV_KEY = 'torgsin.navCollapsed'
 const HOME_NOTE_KEY = 'torgsin.homeNoteClosed'
 const NEWS_KEY = 'torgsin.newsSeen'
+const FEEDBACK_DRAFT_KEY = 'torgsin.feedbackDraft'
+const CRASH_DRAFT_KEY = 'torgsin.feedbackDraftCrash'
+
+// Черновик отзыва (#219, Р-61) — строкой, разбор — screens/feedbackParts.ts (parseDraft). Один на форму из
+// «Настроек» и «Справки», у формы на экране сбоя (crash) — свой. Нет или не читается — null
+export function getFeedbackDraft(crash: boolean): string | null {
+  try {
+    return localStorage.getItem(crash ? CRASH_DRAFT_KEY : FEEDBACK_DRAFT_KEY)
+  } catch {
+    return null
+  }
+}
+
+// null — стереть
+export function setFeedbackDraft(crash: boolean, raw: string | null): void {
+  const key = crash ? CRASH_DRAFT_KEY : FEEDBACK_DRAFT_KEY
+  try {
+    if (raw === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, raw)
+  } catch {
+    // localStorage недоступен (частный режим) — набранное живёт, пока открыта форма
+  }
+}
 
 // «Что нового» (#175): последняя прочитанная запись списка изменений (её id). null — ключа нет;
 // undefined — localStorage не читается (частный режим): тогда отметки «новое» нет вовсе, а не каждый запуск

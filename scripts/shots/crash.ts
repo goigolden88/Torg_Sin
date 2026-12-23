@@ -53,8 +53,18 @@ export async function crash(cdp: Cdp, size: Size) {
   }
   await measure(device, 'Экран ошибки, «Сообщить»', '.crash .button, .seg-button, .more-toggle, .field > span, .feedback-note, .feedback-meta dd', size)
   await device.shot('43-oshibka-soobshchit')
+  // Черновик у формы сбоя свой (#219): обновили страницу — текст на месте; в форме из «Настроек» его нет
+  const text = 'Открыл главную — и вот это'
+  await device.fill('Что случилось или чего хочется', text)
+  await device.reload()
+  await device.press('Сообщить')
+  await device.waitText('Текст сохранён с прошлого раза')
+  if ((await device.value('.feedback textarea')) !== text) throw new Error('Черновик на экране ошибки не вернулся')
   // Другой раздел — открывается: перехват не держит ошибку после смены адреса
   await device.goto(SITE + '#/settings')
   await device.waitText('Это устройство')
   if (await device.eval<boolean>(`document.body.innerText.includes('Что-то пошло не так')`)) throw new Error('После смены раздела осталась ошибка')
+  await device.press('Сообщить об ошибке или идее')
+  await device.waitText('Что приложится')
+  if ((await device.value('.feedback textarea')) !== '') throw new Error('Черновик экрана ошибки пришёл в форму из «Настроек»')
 }
