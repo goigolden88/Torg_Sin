@@ -431,7 +431,7 @@ export function NewOffer({
                 {players.map((m) => (
                   <label key={m.id} className="chip">
                     <input type="radio" name="offer-to" value={m.id} checked={to === m.id} onChange={() => chooseTo(m.id)} />
-                    <span>{m.name}</span>
+                    <span className="chip-name">{m.name}</span>
                   </label>
                 ))}
               </div>
@@ -513,13 +513,13 @@ export function NewOffer({
                   {!hostNoDefault && (
                     <label className="chip">
                       <input type="radio" name="offer-guarantor" value="" checked={!none && guarantor === ''} onChange={() => chooseGuarantor('')} />
-                      <span>Ведущий — {nameOf(room, room.hostId)}</span>
+                      <span className="chip-name">Ведущий —{nameOf(room, room.hostId)}</span>
                     </label>
                   )}
                   {candidates.map((m) => (
                     <label key={m.id} className="chip">
                       <input type="radio" name="offer-guarantor" value={m.id} checked={!none && guarantor === m.id} onChange={() => chooseGuarantor(m.id)} />
-                      <span>{m.name}</span>
+                      <span className="chip-name">{m.name}</span>
                     </label>
                   ))}
                   {/* Без гаранта (Р-36): судить некому — вариант виден, но закрыт, ниже — почему */}
@@ -554,7 +554,7 @@ export function NewOffer({
                   {room.members.map((m) => (
                     <label key={m.id} className="chip">
                       <input type="radio" name="offer-subject" value={m.id} checked={subject === m.id} onChange={() => chooseSubject(m.id)} />
-                      <span>
+                      <span className="chip-name">
                         {m.name}
                         {m.id === room.memberId ? ' (вы)' : ''}
                       </span>
