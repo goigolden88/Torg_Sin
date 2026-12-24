@@ -513,7 +513,7 @@ export function NewOffer({
                   {!hostNoDefault && (
                     <label className="chip">
                       <input type="radio" name="offer-guarantor" value="" checked={!none && guarantor === ''} onChange={() => chooseGuarantor('')} />
-                      <span className="chip-name">Ведущий —{nameOf(room, room.hostId)}</span>
+                      <span className="chip-name">Ведущий — {nameOf(room, room.hostId)}</span>
                     </label>
                   )}
                   {candidates.map((m) => (

@@ -217,6 +217,8 @@ export async function longName(cdp: Cdp, size: Size, startServer: ServerModule['
     await anyaPhone.waitText('Ваша сторона')
     await anyaPhone.press('Ещё условия')
     await anyaPhone.waitText('Без гаранта — разойдётесь, решит суд')
+    // Надпись целиком, с пробелами: замеры ниже текста не видят
+    await anyaPhone.waitText(`Ведущий — ${LONG}`)
     await measure(anyaPhone, 'Новое пари', chips(OFFER), '233-novoe-pari')
     await pick(anyaPhone, 'offer-to', other.memberId)
     await pick(anyaPhone, 'offer-subject', other.memberId)
