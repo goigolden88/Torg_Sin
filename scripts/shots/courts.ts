@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, oneChatCall, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Апелляция и суд (#63). Свой запасной сервер с подставными часами и выдуманным зерном жребия; комната
 // «Сплав»: Аня — ведущая, Боря, Вера, Гена, Дима, Женя, Зоя; на устройства — ссылкой для другого
@@ -6,7 +6,9 @@ import { api, confirmTwice, Device, PASSWORD, SITE, type Cdp, type ServerModule,
 // подаёт апелляцию (причина, окно подтверждения), Женя присоединяется; суд — Аня и двое по жребию из
 // Гены, Димы и Зои. Присяжный видит «вы в суде» в «Моих комнатах» (копию старше 5 минут они спросили у
 // сервера) и в комнате, голосует «изменить на „Нет“»; Аня досрочно заменяет второго; решение — новый
-// исход и выплаты. Пари: гарант Гена решил в пользу Бори, Вера подаёт апелляцию, суд отменяет пари
+// исход и выплаты. Пари: гарант Гена решил в пользу Бори, Вера подаёт апелляцию, суд отменяет пари.
+// «Позвать в чат» (Р-64) — одна на каждой вкладке: в суде зовёт судей, до и после — обычное сообщение.
+// Пари, истёкшее на открытом экране: «Отозвать» уходит само, остаётся «Повторить»
 export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Апелляция и суд, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
@@ -31,7 +33,7 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     const byId = (id: string) => people.find((p) => p.memberId === id) as Person
     const open = async (p: Person) => {
       const { token } = await api<{ token: string }>(server, `${rooms}/device`, p.key, {})
-      const device = await Device.open(cdp, size, p.name)
+      const device = await Device.open(cdp, size, p.name, { clipboard: true })
       await device.goto(`${SITE}#/device/${room.roomId}/${token}?server=${encodeURIComponent(server.url)}`)
       await device.waitText('Открыть комнату здесь')
       await device.press('Открыть комнату здесь')
@@ -110,6 +112,7 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.waitIn(APPEAL, 'Подать апелляцию')
     await step(v, 'Апелляция', 'Приём · Исход · Апелляция · Окончательно')
     await check(v, 'Событие: можно подать апелляцию')
+    await oneChatCall(v, 'Событие до суда', ['Ставки', 'Условия', 'Исход'])
     await v.shot('80-apellyatsiya-mozhno-podat')
     await v.press('Подать апелляцию')
     await v.press('Подать апелляцию')
@@ -150,6 +153,10 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await z.waitText('Присоединиться к апелляции?')
     await confirmTwice(z, 'Присоединились: Женя (вы)')
     await z.shot('82-prisoedinilsya')
+    // Суд ждёт голосов: кнопка одна на каждой вкладке, сообщение зовёт судей — и с вкладки «Ставки»
+    await oneChatCall(z, 'Событие в суде', ['Условия', 'Исход', 'Ставки'])
+    await z.shot('82a-sud-stavki-pozvat')
+    await chatCall(z, `Нужен суд по событию „Пройдём весь маршрут за два дня“ — вы в составе: ${eventHref}`)
 
     // Присяжный: копия комнаты на устройстве — «старше 5 минут»; «Мои комнаты» спрашивают сервер сами
     const j = deviceOf(juror)
@@ -210,6 +217,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     if (done !== 5) throw new Error('Решение суда: пройдено шагов ' + done + ' из 5')
     await check(v, 'Событие: решение суда')
     await v.shot('87-reshenie-suda')
+    await oneChatCall(v, 'Событие после суда', ['Ставки', 'Условия', 'Исход'])
+    await chatCall(v, `Событие „Пройдём весь маршрут за два дня“: банк 1 000 ₽, приём закрыт. Исход — по ссылке: ${eventHref}`)
 
     // Пари: Боря — «прав автор», Вера — «прав соперник»; гарант Гена решил «прав автор»
     const offerAt = Date.now() + shift + HOUR
@@ -240,6 +249,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await step(v, 'Суд', 'Приём · Исход · Апелляция · Суд · Окончательно')
     await check(v, 'Пари: суд идёт')
     await v.shot('88-pari-sud-idyot')
+    await oneChatCall(v, 'Пари в суде')
+    await chatCall(v, `Нужен суд по пари „На второй день ветер будет попутным“ — вы в составе: ${offerHref}`)
 
     // Член суда по пари голосует «отменить»; Аня — тоже, третий — «оставить»: пари отменено судом
     const bet = (await state()).offers.find((o) => o.id === offer.id)?.outcome?.court
@@ -262,6 +273,7 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     if (await v.eval<boolean>(`!!document.querySelector('section[aria-label="Итог пари"]')`)) throw new Error('У отменённого судом пари остался итог')
     await check(v, 'Пари: отменено судом')
     await v.shot('90-pari-otmeneno-sudom')
+    await oneChatCall(v, 'Пари после суда')
 
     // Голоса — в порядке исходов спора (#194): утверждено «Нет» / «Не сбылось» — «оставить» на месте своего
     // исхода, вторым. Событие: Боря — «Да», Вера — «Нет», Вера предложила «Нет», сутки без возражений —
@@ -312,6 +324,30 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     if (notVotes.join('|') !== 'Сбылось|Не сбылось|Отменить — вернуть ставки') throw new Error('Голоса суда по пари при «Не сбылось»: ' + notVotes.join(', '))
     await check(betJuror, 'Пари: член суда при «Не сбылось»')
     await betJuror.shot('92-pari-chlen-suda-ne-sbylos')
+
+    // Пари никто не принял (Р-64): пока открыто — «Отозвать»; срок вышел на открытом экране — кнопка уходит
+    // сама, остаётся «Повторить»
+    const lateAt = Date.now() + shift + HOUR
+    const { offer: late } = await api<{ offer: { id: string } }>(server, `${rooms}/offers`, room.key, {
+      condition: 'Байдарку соберём без инструкции',
+      check: 'Инструкция остаётся в чехле — смотрим все',
+      odds: { a: 2, b: 1 },
+      amount: 20000,
+      guarantor: person('Гена').memberId,
+      closesAt: lateAt,
+      expectedAt: lateAt + HOUR,
+    })
+    const acts = () => host.eval<string[]>(`[...document.querySelectorAll('.offer .event-main .row > .button')].filter((b) => b.offsetParent !== null).map((b) => b.innerText.trim())`)
+    await host.goto(`${SITE}#/room/${room.roomId}/offer/${late.id}`)
+    await host.waitIn('.offer .event-main', 'открыто — приём до')
+    const before = await acts()
+    if (before.join('|') !== 'Отозвать|Позвать в чат') throw new Error('Кнопки открытого пари у автора: ' + before.join(', '))
+    shift += 2 * HOUR
+    await host.waitIn('.offer .event-main', 'истекло — приём закрыт')
+    const after = await acts()
+    if (after.join('|') !== 'Повторить|Позвать в чат') throw new Error('Кнопки истёкшего пари у автора: ' + after.join(', '))
+    await noScroll(host, 'Истёкшее пари')
+    await host.shot('93-pari-isteklo')
   } finally {
     await server.close()
   }

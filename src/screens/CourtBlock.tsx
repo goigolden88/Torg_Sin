@@ -10,7 +10,8 @@
 // голос — строкой под карточкой: голоса видны всем, Р-11; замена — пометкой), жребий свёрнут — зерно и
 // «проверить»; ваш голос — «Как было на самом деле?» кнопками по исходу («Было „Да“» / «Было „Нет“»,
 // pick) в порядке исходов спора, «оставить» — на месте своего исхода (courtVoteOrder, #194);
-// «отменить — вернуть ставки» — вторичной кнопкой ниже: правила суда её разрешают
+// «отменить — вернуть ставки» — вторичной кнопкой ниже: правила суда её разрешают. «Позвать в чат» с
+// сообщением для судей — не здесь, а кнопкой экрана спора (disputeNews, Р-64)
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { fileAppeal, joinAppeal, judgeCourt, replaceJuror, type CourtKind, type Result } from '../api'
 import {
@@ -34,11 +35,9 @@ import { MAX_EVENT_TEXT } from '../rules/event'
 import type { CourtSeat, CourtVerdict } from '../rules/protocol'
 import { formKey } from '../rules/request'
 import type { SavedRoom } from '../store/db'
-import { ChatButton } from './ChatButton'
 import { courtRoomOf, courtVoteOrder } from './courtParts'
 import { Fold } from './Fold'
 import { nameOf } from './eventParts'
-import { mayCallChat } from './memberParts'
 import { capital, spanText, viewTimes } from './paceParts'
 
 // Окно подтверждения: вопрос, основание строками, кнопка и запрос с номером
@@ -57,7 +56,6 @@ export function CourtBlock({
   room,
   kind,
   target,
-  title,
   dispute,
   c,
   now,
@@ -72,7 +70,6 @@ export function CourtBlock({
   room: SavedRoom
   kind: CourtKind
   target: string // номер события, пари или лота
-  title: string // условие события и пари, название лота — для «Позвать в чат»
   dispute: CourtTarget // спор для правил (eventState / offerState / lotState; у лота апелляции нет — только суд)
   c: CourtCase | null // дело суда из ответа (courtCaseOf)
   now: number
@@ -320,9 +317,6 @@ export function CourtBlock({
               {formatDateTime(decision.at)}, голоса: {tally(state.seats, label)}. Решение окончательное.
             </p>
           )}
-
-          {/* Суд ждёт голосов — «Позвать в чат» (#150): сообщение без имён, ссылка на этот спор */}
-          {!decision && mayCallChat(room) && <ChatButton room={room} screen={{ kind, id: target }} news={{ kind: 'court', target: kind, title }} />}
 
           {verdicts.length > 0 && mySeat && (
             <div className="outcome-act court-vote" role="group" aria-label="Ваш голос">

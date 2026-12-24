@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, FEED, fits, PASSWORD, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, FEED, fits, oneChatCall, PASSWORD, SITE, ticketInView, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // «Лот» (#120, Р-38; устройством пула — #171). Свой запасной сервер с подставными часами: конец торга — сдвигом
 // часов. Комната «Чердак»: Аня — ведущая, Боря, Вера, Гена, Дима; на устройства Бори, Веры и Гены — ссылкой
@@ -33,7 +33,7 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     await join('Дима')
     const open = async (name: string, key: string) => {
       const { token } = await api<{ token: string }>(server, `${rooms}/device`, key, {})
-      const device = await Device.open(cdp, size, name)
+      const device = await Device.open(cdp, size, name, { clipboard: true })
       await device.goto(`${SITE}#/device/${room.roomId}/${token}?server=${encodeURIComponent(server.url)}`)
       await device.waitText('Открыть комнату здесь')
       await device.press('Открыть комнату здесь')
@@ -283,6 +283,9 @@ export async function lots(cdp: Cdp, size: Size, startServer: ServerModule['star
     if (votes.some((v) => v.startsWith('Оставить') || v.startsWith('Отменить') || v === 'Подать апелляцию')) throw new Error('У лота голоса чужого спора: ' + votes.join(', '))
     await noScroll(veraPhone, 'Суд по лоту')
     await veraPhone.shot('165-lot-sud')
+    // «Позвать в чат» (Р-64) — одна на каждой вкладке, зовёт судей
+    await oneChatCall(veraPhone, 'Лот в суде', ['Ставки', 'Условия', 'Исход'])
+    await chatCall(veraPhone, `Нужен суд по лоту „Палатка на двоих“ — вы в составе: ${lotHref(tent.id)}`)
     await veraPhone.press('Передано')
     await veraPhone.waitIn(MODAL, 'лот получен, победитель должен продавцу свою ставку')
     await confirmTwice(veraPhone, 'голос: передано')

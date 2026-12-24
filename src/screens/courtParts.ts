@@ -2,7 +2,8 @@
 // чтобы кнопки решали те же проверки, что у сервера (checkAppeal, checkJoin, checkCourtVote,
 // checkReplace), на часах сервера; и «вы в суде» — член суда, который ещё не голосовал. Считают
 // правила, здесь — только перенос полей ответа. Без разметки: её — CourtBlock
-import { appealBlock, SAME_CHANGE, type CourtCase, type CourtRoom } from '../rules/appeal'
+import { appealBlock, courtVerdict, SAME_CHANGE, type CourtCase, type CourtRoom } from '../rules/appeal'
+import type { ChatNews } from '../rules/chat'
 import type { EventState } from '../rules/event'
 import type { AppealView, CourtVerdict, CourtView, EventView, LotView, OfferView, TimesView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
@@ -95,6 +96,18 @@ export function courtVoteOrder(changes: readonly CourtVerdict[], check: (v: Cour
   if (check(cancel) === null) out.push(cancel)
   return out
 }
+
+// Суд собран и ждёт голосов (решения на часах сервера ещё нет) — то же courtVerdict, что у блока суда
+function courtWaits(c: CourtCase | null, now: number): boolean {
+  return c !== null && courtVerdict(c, now) === null
+}
+
+// Сообщение «Позвать в чат» у события, пари и лота (Р-64): пока суд ждёт голосов — зовёт судей; суда нет или
+// он решил — обычное сообщение экрана (usual). Кнопка на экране одна
+export function disputeNews(c: CourtCase | null, now: number, target: CourtNews['target'], title: string, usual: ChatNews): ChatNews {
+  return courtWaits(c, now) ? { kind: 'court', target, title } : usual
+}
+type CourtNews = Extract<ChatNews, { kind: 'court' }>
 
 // Ведущий и участники комнаты для кандидатов в суд. Мига входа сайту не приходит: на «сейчас» впущены
 // все нынешние участники — кандидатов на now (checkAppeal) это не меняет

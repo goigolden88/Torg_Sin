@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, EVENT_WIDTHS, fits, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, EVENT_WIDTHS, fits, oneChatCall, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Исход события. Свой запасной сервер с подставными часами: сдвигаем их вперёд — приём закрыт,
 // сутки на возражение прошли, 7 дней до «окончательно» — без ожидания; отсчёт на сайте — от now
@@ -126,6 +126,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     if (deadline.includes('если до неё нет апелляции')) throw new Error('«Рыбалка»: подать апелляцию некому, а срок — с оговоркой:\n' + deadline)
     if (await hasRepeat(borya)) throw new Error('«Повторить» у пула, где ещё идёт неделя апелляции')
     await shotWide(borya, '28-utverzhden-vyplaty')
+    await oneChatCall(borya, 'Пул без суда', ['Ставки', 'Условия', 'Исход']) // Р-64
     await vera.waitText('Утверждён „Нет“ — ведущим')
     await position(vera, 'Утверждён „Нет“: вы поставили 500 ₽, получите 800 ₽ — итог +300 ₽')
     await shotWide(vera, '28a-pozitsiya-vyigral')

@@ -503,6 +503,20 @@ export async function chatCall(device: Device, message: string): Promise<void> {
   if (copied !== message) throw new Error(`${device.name}: в буфере «${copied}», а ждали «${message}»`)
 }
 
+// «Позвать в чат» на экране спора — ровно одна (Р-64); tabs — на каждой из вкладок (последняя остаётся открытой)
+export async function oneChatCall(device: Device, where: string, tabs: string[] = []): Promise<void> {
+  const one = async (place: string) => {
+    const n = await device.eval<number>(`[...document.querySelectorAll('button')].filter((b) => b.offsetParent !== null && b.innerText.trim() === 'Позвать в чат').length`)
+    if (n !== 1) throw new Error(`${device.name}: ${place} — кнопок «Позвать в чат» ${n}, а нужна одна`)
+  }
+  if (tabs.length === 0) await one(where)
+  for (const tab of tabs) {
+    await device.eval(`[...document.querySelectorAll('[role="tab"]')].find((t) => t.innerText.trim().startsWith(${JSON.stringify(tab)})).click()`)
+    await device.waitIn('.event-tabs [aria-selected="true"]', tab)
+    await one(`${where}, вкладка «${tab}»`)
+  }
+}
+
 // Где стоит карточка открытого: ширина, поля слева и справа от неё до краёв области справа от
 // меню, доступная ширина (содержимое .main без полей), список и «Назад», прокрутка вбок; на
 // событии — график и таблица выплат внутри карточки, длинное условие не вылезает; колонки:
