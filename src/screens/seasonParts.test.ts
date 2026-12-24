@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { EventView, OutcomeView } from '../rules/protocol'
+import { chatMessage, type ChatNews } from '../rules/chat'
+import type { EventView, OfferView, OutcomeView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
-import { totalsSeries, type TotalsPoint } from './historyParts'
+import { historyItems, totalsSeries, type TotalsPoint } from './historyParts'
 import {
+  chosenNews,
   defaultPeriod,
+  emptyText,
+  finishedNews,
   periodPoints,
   periodText,
   periodTotals,
   quarterOf,
   seasonResults,
+  seasonsCount,
   winnersText,
   yearOf,
 } from './seasonParts'
@@ -202,22 +207,49 @@ describe('спор — в квартале, когда исход стал ок�
   })
 })
 
-describe('победители кварталов', () => {
+describe('победители кварталов и лет', () => {
   const NOW = msk(2026, 11, 15)
   const lines = (r: SavedRoom, points: readonly TotalsPoint[], now = NOW) =>
-    seasonResults(r, points, now).map((s) => text(`${s.quarter.title} — ${winnersText(r, s.winners)}`))
+    seasonResults(r, points, now).map((s) => text(`${s.period.title} — ${winnersText(r, s.winners)}`))
 
-  it('новые сверху; кварталы без споров и текущий — не в списке', () => {
+  it('новые сверху, год — над своими кварталами; периоды без споров и текущие — не в списке', () => {
     const points = series(
       { at: msk(2025, 11, 10), changes: { A: 40000, V: -40000 } },
       { at: msk(2026, 8, 10), changes: { B: 70000, A: -70000 } },
       { at: msk(2026, 8, 20), changes: { B: 50000, V: -50000 } },
       { at: msk(2026, 10, 2), changes: { G: 30000, B: -30000 } },
     )
-    expect(lines(room, points)).toEqual(['3-й квартал 2026 — Боря, +1 200 ₽ по 2 пари', '4-й квартал 2025 — Аня, +400 ₽ по 1 пари'])
-    // Квартал кончился — и он в списке
-    expect(lines(room, points, msk(2027, 1, 1, 0))[0]).toBe('4-й квартал 2026 — Гена, +300 ₽ по 1 пари')
+    const before = ['3-й квартал 2026 — Боря, +1 200 ₽ по 2 пари', '2025 год — Аня, +400 ₽ по 1 пари', '4-й квартал 2025 — Аня, +400 ₽ по 1 пари']
+    expect(lines(room, points)).toEqual(before)
+    // 31 декабря 23:59 по Москве год ещё идёт, 1 января 00:00 — и год, и квартал в списке
+    expect(lines(room, points, msk(2027, 1, 1, 0) - 60_000)).toEqual(before)
+    expect(lines(room, points, msk(2027, 1, 1, 0))).toEqual(['2026 год — Боря, +900 ₽ по 3 пари', '4-й квартал 2026 — Гена, +300 ₽ по 1 пари', ...before])
     expect(lines(room, points.slice(3))).toEqual([])
+  })
+
+  it('год без споров в четвёртом квартале — всё равно в списке', () => {
+    const points = series({ at: msk(2026, 2, 1), changes: { B: 20000, V: -20000 } })
+    expect(lines(room, points, msk(2027, 1, 1, 0))).toEqual(['2026 год — Боря, +200 ₽ по 1 пари', '1-й квартал 2026 — Боря, +200 ₽ по 1 пари'])
+  })
+
+  it('спор 31 декабря в 23:59 — в старом году, 1 января в 00:00 — в новом', () => {
+    const border = msk(2027, 1, 1, 0)
+    const points = series({ at: border - 60_000, changes: { B: 20000, V: -20000 } }, { at: border, changes: { A: 50000, V: -50000 } })
+    expect(lines(room, points, msk(2027, 1, 5))).toEqual(['2026 год — Боря, +200 ₽ по 1 пари', '4-й квартал 2026 — Боря, +200 ₽ по 1 пари'])
+  })
+
+  it('год поровну — все; все по нулям — так и сказано', () => {
+    const now = msk(2027, 1, 5)
+    const even = series({ at: msk(2026, 8, 1), changes: { A: 20000, V: -20000 } }, { at: msk(2026, 11, 1), kind: 'event', changes: { B: 20000, V: -20000 } })
+    expect(lines(room, even, now)[0]).toBe('2026 год — Аня, +200 ₽ по 1 пари; Боря, +200 ₽ по 1 событию')
+    const zero = series({ at: msk(2026, 8, 1), changes: { A: 20000, V: -20000 } }, { at: msk(2026, 11, 1), changes: { A: -20000, V: 20000 } })
+    expect(lines(room, zero, now)[0]).toBe('2026 год — все по нулям')
+  })
+
+  it('подпись — кварталы и годы отдельно; законченных лет нет — только кварталы', () => {
+    const points = series({ at: msk(2025, 11, 10), changes: { A: 40000, V: -40000 } }, { at: msk(2026, 8, 10), changes: { B: 70000, A: -70000 } })
+    expect(seasonsCount(seasonResults(room, points, NOW))).toBe('кварталов со спорами — 2, лет — 1')
+    expect(seasonsCount(seasonResults(room, points.slice(1), NOW))).toBe('кварталов со спорами — 1')
   })
 
   it('поровну — все, каждый со своим основанием', () => {
@@ -242,5 +274,99 @@ describe('победители кварталов', () => {
   it('комната на очки — в очках', () => {
     const points = series({ at: msk(2026, 8, 1), changes: { B: 200, V: -200 } })
     expect(lines({ ...room, currency: 'PTS' }, points)[0]).toMatch(/^3-й квартал 2026 — Боря, \+200 \S+ по 1 пари$/)
+  })
+})
+
+describe('«Позвать в чат»: итоги сезона (Р-62)', () => {
+  const said = (r: SavedRoom, news: ChatNews | null) => news && text(chatMessage(news, r.currency, 'LINK'))
+  const finished = (r: SavedRoom, points: readonly TotalsPoint[], now: number) => said(r, finishedNews(r, points, now))
+  const NEW_YEAR = msk(2027, 1, 1, 0)
+
+  it('год и квартал кончились разом — сообщение про год, четвёртый квартал — строкой', () => {
+    const points = series({ at: msk(2026, 8, 10), changes: { B: 120000, V: -120000 } }, { at: msk(2026, 11, 1), changes: { A: 30000, V: -30000 } })
+    expect(finished(room, points, NEW_YEAR)).toBe('„Дача“, итоги за 2026 год: 1. Боря +1 200 ₽, 2. Аня +300 ₽, 3. Вера −1 500 ₽. Лучший в 4-м квартале — Аня. Посмотрите: LINK')
+    // Минутой раньше последний законченный — третий квартал
+    expect(finished(room, points, NEW_YEAR - 60_000)).toBe('„Дача“, итоги за 3-й квартал 2026: 1. Боря +1 200 ₽, 2. Вера −1 200 ₽. Посмотрите: LINK')
+  })
+
+  it('в четвёртом квартале споров не было или никто не в плюсе — без строки; лучших двое — оба', () => {
+    const summer = { at: msk(2026, 8, 10), changes: { B: 10000, V: -10000 } }
+    expect(finished(room, series(summer), NEW_YEAR)).toBe('„Дача“, итоги за 2026 год: 1. Боря +100 ₽, 2. Вера −100 ₽. Посмотрите: LINK')
+    const zero = series(summer, { at: msk(2026, 11, 1), changes: { A: 5000, G: -5000 } }, { at: msk(2026, 11, 2), changes: { A: -5000, G: 5000 } })
+    expect(finished(room, zero, NEW_YEAR)).toBe('„Дача“, итоги за 2026 год: 1. Боря +100 ₽, 2. Аня 0 ₽, 2. Гена 0 ₽, 4. Вера −100 ₽. Посмотрите: LINK')
+    const two = series(summer, { at: msk(2026, 11, 1), kind: 'event', changes: { A: 5000, G: 5000, V: -10000 } })
+    expect(finished(room, two, NEW_YEAR)).toContain('Лучшие в 4-м квартале — Аня, Гена. Посмотрите')
+  })
+
+  it('в последнем законченном квартале споров нет — звать не с чем', () => {
+    const points = series({ at: msk(2026, 2, 10), changes: { B: 10000, V: -10000 } })
+    expect(finishedNews(room, points, msk(2026, 5, 1))).not.toBeNull()
+    expect(finishedNews(room, points, msk(2026, 8, 1))).toBeNull()
+    expect(finishedNews(room, [], NEW_YEAR)).toBeNull()
+  })
+
+  it('за выбранное — «пока так» и всё время; чей итог не менялся — не в сообщении', () => {
+    const points = series({ at: msk(2026, 8, 10), changes: { B: 10000, V: -10000 } }, { at: msk(2026, 11, 1), changes: { A: 5000, B: -5000 } })
+    const chosen = (period: ReturnType<typeof quarterOf> | null) => {
+      const own = period ? periodPoints(room, points, period) : points
+      return said(room, chosenNews(room, period, own, periodTotals(own)))
+    }
+    const now = msk(2026, 12, 24)
+    expect(chosen(quarterOf(now))).toBe('„Дача“, 4-й квартал 2026, пока так: 1. Аня +50 ₽, 2. Боря −50 ₽. Посмотрите: LINK')
+    expect(chosen(yearOf(now))).toBe('„Дача“, 2026 год, пока так: 1. Аня +50 ₽, 1. Боря +50 ₽, 3. Вера −100 ₽. Посмотрите: LINK')
+    expect(chosen(null)).toBe('„Дача“, итоги за всё время: 1. Аня +50 ₽, 1. Боря +50 ₽, 3. Вера −100 ₽. Посмотрите: LINK')
+    expect(chosen(quarterOf(NEW_YEAR))).toBeNull()
+  })
+})
+
+describe('пустой период', () => {
+  const now = msk(2026, 11, 15)
+  it('ничего не кончалось — «окончательных споров пока нет»; прошлые периоды не в счёт', () => {
+    expect(emptyText('quarter', [], now)).toBe('В этом квартале окончательных споров пока нет')
+    expect(emptyText('quarter', [{ at: msk(2026, 9, 30, 23) }], now)).toBe('В этом квартале окончательных споров пока нет')
+    expect(emptyText('year', [{ at: msk(2025, 12, 31, 23) }], now)).toBe('В этом году окончательных споров пока нет')
+  })
+
+  it('кончилось только пари на обещание — «итоги пока не менялись»', () => {
+    const at = msk(2026, 10, 5)
+    const promise: OfferView = {
+      id: 'O1',
+      at: msk(2026, 9, 20),
+      authorId: 'A',
+      condition: 'Боря проспит рассвет',
+      check: 'Смотрим вместе',
+      side: 'yes',
+      odds: { a: 1, b: 1 },
+      amount: 0,
+      takerAmount: 0,
+      promise: { author: 'мою посуду', taker: 'варю кофе' },
+      closesAt: msk(2026, 9, 25),
+      expectedAt: msk(2026, 10, 4),
+      to: null,
+      guarantorId: 'G',
+      counterTo: null,
+      subjectId: null,
+      guarantorRule: true,
+      status: 'accepted',
+      accepted: { by: 'B', at: msk(2026, 9, 21) },
+      withdrawnAt: null,
+      closedBy: null,
+      outcome: {
+        phase: 'final',
+        marks: { author: 'author', taker: 'author' },
+        guarantorId: 'G',
+        turnAt: at,
+        guarantorUntil: null,
+        needSince: null,
+        nominations: {},
+        approved: { winner: 'author', at, how: 'agreement', by: null },
+        finalAt: at,
+      },
+    }
+    const items = historyItems(room, [], [promise], now)
+    expect(items.map((x) => x.at)).toEqual([at])
+    expect(totalsSeries(room, [], [promise], now)).toEqual([])
+    expect(emptyText('quarter', items, now)).toBe('В этом квартале итоги пока не менялись')
+    expect(emptyText('year', items, now)).toBe('В этом году итоги пока не менялись')
   })
 })

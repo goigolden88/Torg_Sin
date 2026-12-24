@@ -1,17 +1,17 @@
 // «Позвать в чат» (#150): готовое сообщение в чат компании — что случилось, сумма в валюте комнаты (как на
 // экране; комната на очки — очки) и что сделать, в конце — ссылка на экран: <сайт>#/room/<номер>/offer/<номер>,
-// …/event/…, …/lot/…, …/choice/…, …/settle. Ссылка открывает экран у участника комнаты; у кого комнаты на
+// …/event/…, …/lot/…, …/choice/…, …/settle, …/history. Ссылка открывает экран у участника комнаты; у кого комнаты на
 // устройстве нет — как любая чужая ссылка. Кому сообщение — не пишем: оно уходит в общий чат. Общее для
 // экранов; чистые функции с тестами (chat.test.ts)
 import { formatAmount, isCurrencyCode } from './currency'
 
 // Экран, на который ведёт ссылка
-export type ChatScreen = { kind: 'offer' | 'event' | 'lot' | 'choice'; id: string } | { kind: 'settle' }
+export type ChatScreen = { kind: 'offer' | 'event' | 'lot' | 'choice'; id: string } | { kind: 'settle' | 'history' }
 
 // site — адрес сайта с base сборки (https://goigolden88.github.io/Torg_Sin/); хеш в нём не мешает
 export function screenLink(site: string, roomId: string, screen: ChatScreen): string {
   const base = site.split('#')[0]
-  return `${base}#/room/${roomId}/` + (screen.kind === 'settle' ? 'settle' : `${screen.kind}/${screen.id}`)
+  return `${base}#/room/${roomId}/` + ('id' in screen ? `${screen.kind}/${screen.id}` : screen.kind)
 }
 
 // Что случилось — по экрану. Суммы — целыми в минимальных единицах валюты комнаты
@@ -48,6 +48,12 @@ export type ChatNews =
   // «Расчёт» комнаты: «кто кому» из подсказки сервера; в комнате на очки — итоги участников
   | { kind: 'settle'; room: string; transfers: { from: string; to: string; amount: number }[] }
   | { kind: 'points'; room: string; totals: { name: string; amount: number }[] }
+  // Итоги сезона «Истории» (Р-62): period — «2026 год», «4-й квартал 2026», null — всё время; going — период
+  // ещё идёт; totals — по убыванию итога; best — лучшие в 4-м квартале, если год кончился вместе с ним
+  | { kind: 'season'; room: string; period: string | null; going: boolean; totals: { name: string; amount: number }[]; best: string[] }
+
+// Сколько мест в сообщении об итогах сезона; остальные — «и ещё 4»
+const PLACES = 8
 
 // Сумма как на экране: известная валюта — formatAmount («1 200 ₽», «15 очков»), иначе — число и код
 function money(units: number, currency: string): string {
@@ -130,6 +136,18 @@ function chatText(n: ChatNews, currency: string): string {
       if (n.totals.length === 0) return `Таблица очков комнаты „${n.room}“: пока пусто. Посмотрите`
       const list = n.totals.map((t) => `${t.name} ${signed(t.amount, currency)}`).join(', ')
       return `Таблица очков комнаты „${n.room}“: ${list}. Посмотрите`
+    }
+    case 'season': {
+      const head = n.period === null ? 'итоги за всё время' : n.going ? `${n.period}, пока так` : `итоги за ${n.period}`
+      // Равные итоги — одно место, следующее — через одно: 1, 1, 3
+      const place = (amount: number) => n.totals.findIndex((t) => t.amount === amount) + 1
+      const list = n.totals
+        .slice(0, PLACES)
+        .map((t) => `${place(t.amount)}. ${t.name} ${signed(t.amount, currency)}`)
+        .join(', ')
+      const more = n.totals.length > PLACES ? ` и ещё ${n.totals.length - PLACES}` : ''
+      const best = n.best.length > 0 ? ` ${n.best.length > 1 ? 'Лучшие' : 'Лучший'} в 4-м квартале — ${n.best.join(', ')}.` : ''
+      return `„${n.room}“, ${head}: ${list}${more}.${best} Посмотрите`
     }
   }
 }

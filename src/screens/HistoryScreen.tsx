@@ -1,7 +1,8 @@
 // Экран «История» комнаты (Р-11, этап 5): сверху выбор «Квартал · Год · Всё время» (Р-59, Seasons) и «Итоги» —
 // участники по убыванию итога по окончательным событиям и пари (за всё время — свод расчёта из ответа комнаты,
 // свода нет — блока нет; за квартал и год — из точек графика); под ними — свёрнутыми строками «График итогов»
-// (Р-57, TotalsChart; меньше двух окончательных споров — строки нет) и «Победители кварталов»; ниже — прошедшие события, пари,
+// (Р-57, TotalsChart; меньше двух окончательных споров — строки нет) и «Победители кварталов и лет»; под «Итогами» и под
+// победителями — «Позвать в чат» с местами (Р-62); ниже — прошедшие события, пари,
 // лоты и выборы, новое сверху: условие, исход, мой результат, дата. Переключатель «Все / С моим участием».
 // Нажатие — тот же экран события, пари, лота или выбора; «Назад» с него ведёт сюда. Что прошедшее — historyParts (с тестами).
 // Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное. В самом низу — «Участники:
@@ -11,25 +12,30 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchBackup } from '../api'
 import { formatDate, formatDateTime } from '../rules/date'
+import type { ChatNews } from '../rules/chat'
 import type { LogEntry } from '../rules/room'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
+import { ChatButton } from './ChatButton'
 import { choiceHref } from './choiceParts'
 import { eventHref } from './eventParts'
 import { historyItems, KIND_LABEL, myResultText, onlyMine, totalsSeries, type HistoryItem, type TotalsPoint } from './historyParts'
 import { Leaders } from './Leaders'
 import { lotHref } from './lotParts'
-import { lifeItems } from './memberParts'
+import { lifeItems, mayCallChat } from './memberParts'
 import { offerHref } from './offerParts'
 import {
+  chosenNews,
   defaultPeriod,
-  NO_SEASON,
+  emptyText,
+  finishedNews,
   PERIOD_KINDS,
   periodPoints,
   periodText,
   periodTotals,
   quarterOf,
   seasonResults,
+  seasonsCount,
   winnersText,
   yearOf,
   type MemberTotal,
@@ -59,7 +65,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
       <BackLink href={back} />
       <h2 className="room-title">История — {room.name}</h2>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
-      <Seasons room={room} now={now} ready={clock !== null || sync.state === 'fail'} />
+      <Seasons room={room} past={all} now={now} ready={clock !== null || sync.state === 'fail'} />
       <section className="history-list" aria-label="Прошедшее">
         <h3>Прошедшие события, пари, лоты и выборы</h3>
         {all.length === 0 ? (
@@ -159,10 +165,11 @@ export function HistoryRow({ room, item }: { room: SavedRoom; item: HistoryItem 
 }
 
 // Сезоны (Р-59): выбор «Квартал · Год · Всё время» (окончательных споров в комнате нет — без него), «Итоги» и
-// график за выбранное, победители законченных кварталов. Выбор при открытии — defaultPeriod, один раз; дальше
+// график за выбранное, победители законченных кварталов и лет. Выбор при открытии — defaultPeriod, один раз; дальше
 // меняет только человек. ready — время сервера известно (или связи нет): до первого ответа часы телефона и
-// старая копия могли бы выбрать не тот период, поэтому вместо «Итогов» — «Загружаю итоги…»
-function Seasons({ room, now, ready }: { room: SavedRoom; now: number; ready: boolean }) {
+// старая копия могли бы выбрать не тот период, поэтому вместо «Итогов» — «Загружаю итоги…». past — прошедшее
+// комнаты: словам пустого периода. Вышедшему и «выбывшему» «Позвать в чат» нет (mayCallChat)
+function Seasons({ room, past, now, ready }: { room: SavedRoom; past: readonly HistoryItem[]; now: number; ready: boolean }) {
   const [chosen, setChosen] = useState<PeriodKind | null>(null)
   const points = totalsSeries(room, savedEvents(room), savedOffers(room), now, savedLots(room), savedChoices(room))
   const settlement = savedSettlement(room)
@@ -175,6 +182,7 @@ function Seasons({ room, now, ready }: { room: SavedRoom; now: number; ready: bo
   const period = kind === 'quarter' ? quarterOf(now) : kind === 'year' ? yearOf(now) : null
   const shown = period ? periodPoints(room, points, period) : points
   const members = period ? periodTotals(shown) : total
+  const call = mayCallChat(room)
   return (
     <>
       <div className="season-pick">
@@ -187,17 +195,26 @@ function Seasons({ room, now, ready }: { room: SavedRoom; now: number; ready: bo
         </div>
         <p className="hint">{periodText(kind, now)}</p>
       </div>
-      {members && <Totals room={room} members={members} none={kind === 'all' ? undefined : NO_SEASON[kind]} />}
+      {members && (
+        <Totals
+          key={kind} // сменили период — «Скопировано» от прошлого не остаётся
+          room={room}
+          members={members}
+          none={kind === 'all' ? undefined : emptyText(kind, past, now)}
+          news={call ? chosenNews(room, period, shown, members) : null}
+        />
+      )}
       <TotalsFold room={room} points={shown} period={period ? period.title : 'all'} />
-      <Winners room={room} results={seasonResults(room, points, now)} />
+      <Winners room={room} results={seasonResults(room, points, now)} news={call ? finishedNews(room, points, now) : null} />
     </>
   )
 }
 
 // «Итоги»: участники по убыванию итога — общий список с «Расчётом» (Leaders, #195): место, имя (свой —
 // пометкой «вы»), итог с основанием. За всё время — из свода (свода нет — блока нет), за квартал и год — из
-// точек графика; споров за период нет — вместо списка none
-function Totals({ room, members, none }: { room: SavedRoom; members: readonly MemberTotal[]; none?: string }) {
+// точек графика; споров за период нет — вместо списка none. news — сообщение с местами для «Позвать в чат» (Р-62;
+// звать не с чем — кнопки нет)
+function Totals({ room, members, none, news }: { room: SavedRoom; members: readonly MemberTotal[]; none?: string; news?: ChatNews | null }) {
   return (
     <section className="history-totals" aria-label="Итоги">
       <h3>Итоги</h3>
@@ -207,23 +224,24 @@ function Totals({ room, members, none }: { room: SavedRoom; members: readonly Me
         <>
           <p className="hint">По окончательным событиям и пари</p>
           <Leaders room={room} members={members} from="history" />
+          {news && <ChatButton room={room} screen={{ kind: 'history' }} news={news} />}
         </>
       )}
     </section>
   )
 }
 
-// «Победители кварталов» (Р-59): свёрнутой строкой под графиком — законченные кварталы, новые сверху; нет ни
-// одного со спорами — строки нет
-function Winners({ room, results }: { room: SavedRoom; results: readonly SeasonResult[] }) {
+// «Победители кварталов и лет» (Р-59, Р-62): свёрнутой строкой под графиком — законченные кварталы и годы, новые
+// сверху; нет ни одного со спорами — строки нет. Под списком — «Позвать в чат» за последний законченный (news)
+function Winners({ room, results, news }: { room: SavedRoom; results: readonly SeasonResult[]; news: ChatNews | null }) {
   const [open, setOpen] = useState(false)
   if (results.length === 0) return null
   return (
     <details className="totals-fold season-winners" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="more-toggle">
         <span className="more-toggle-text">
-          Победители кварталов
-          <span className="hint">кварталов со спорами — {results.length}</span>
+          Победители кварталов и лет
+          <span className="hint">{seasonsCount(results)}</span>
         </span>
         <span className="more-toggle-mark" aria-hidden="true">
           {open ? '▴' : '▾'}
@@ -231,11 +249,12 @@ function Winners({ room, results }: { room: SavedRoom; results: readonly SeasonR
       </summary>
       <ul className="season-list">
         {results.map((r) => (
-          <li key={r.quarter.from}>
-            <strong>{r.quarter.title}</strong> — {winnersText(room, r.winners)}
+          <li key={r.period.title}>
+            <strong>{r.period.title}</strong> — {winnersText(room, r.winners)}
           </li>
         ))}
       </ul>
+      {news && <ChatButton room={room} screen={{ kind: 'history' }} news={news} />}
     </details>
   )
 }
