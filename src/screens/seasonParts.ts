@@ -1,15 +1,17 @@
-// Сезоны «Истории» (Р-59): итоги за текущий квартал, год или всё время и победители законченных кварталов.
+// Сезоны «Истории» (Р-59, Р-62): итоги за текущий квартал, год или всё время, победители законченных кварталов и
+// лет, новость для «Позвать в чат» с местами.
 // Считается на сайте из точек графика итогов (totalsSeries): спор относится к кварталу, где стал
 // окончательным (at точки). Границы — по московскому времени, одинаково у всех участников: в Москве
 // перевода часов нет, поэтому — сдвигом UTC+3, а не часовым поясом телефона. Сезон — только вид на те же
 // споры: «Расчёт», долги и список прошедшего он не меняет.
 // Чистые функции без DOM — с тестами (seasonParts.test.ts)
+import type { ChatNews } from '../rules/chat'
 import type { SettleSumView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import { nameOf } from './eventParts'
 import type { TotalsPoint } from './historyParts'
 import { inPlayMember } from './memberParts'
-import { basisText, signedSum } from './settleParts'
+import { basisText, byTotal, signedSum } from './settleParts'
 
 const MOSCOW = 3 * 60 * 60 * 1000 // UTC+3
 
@@ -58,10 +60,12 @@ export function periodText(kind: PeriodKind, now: number): string {
   return `${quarterOf(now).title}: ${QUARTER_DAYS[moscowQuarter(now).quarter]}, по московскому времени`
 }
 
-// Вместо списка мест, когда споров в текущем квартале или году нет
-export const NO_SEASON: Record<Exclude<PeriodKind, 'all'>, string> = {
-  quarter: 'В этом квартале окончательных споров пока нет',
-  year: 'В этом году окончательных споров пока нет',
+// Вместо списка мест, когда точек в текущем квартале или году нет. past — прошедшее комнаты (historyItems): что-то
+// кончилось, но итогов не изменило (на обещание, «без игры», отменённое) — так и сказано (Р-62)
+export function emptyText(kind: Exclude<PeriodKind, 'all'>, past: readonly { at: number }[], now: number): string {
+  const period = kind === 'quarter' ? quarterOf(now) : yearOf(now)
+  const where = kind === 'quarter' ? 'В этом квартале' : 'В этом году'
+  return past.some((x) => x.at >= period.from && x.at < period.to) ? `${where} итоги пока не менялись` : `${where} окончательных споров пока нет`
 }
 
 function inside(points: readonly TotalsPoint[], period: Period): TotalsPoint[] {
@@ -104,25 +108,63 @@ export function periodTotals(points: readonly TotalsPoint[]): MemberTotal[] {
   })
 }
 
-// Законченный квартал и его победители: наибольший итог больше нуля; поровну — все, по порядку входа; никто
-// не в плюсе — пусто
-export type SeasonResult = { quarter: Period; winners: MemberTotal[] }
+// Победители периода: наибольший итог больше нуля; поровну — все, по порядку входа; никто не в плюсе или
+// споров нет — пусто
+function winnersOf(room: SavedRoom, points: readonly TotalsPoint[], period: Period): MemberTotal[] {
+  const totals = periodTotals(periodPoints(room, points, period))
+  const best = Math.max(0, ...totals.map((t) => t.total.amount))
+  return best > 0 ? totals.filter((t) => t.total.amount === best) : []
+}
 
-// Победители законченных кварталов, новые сверху; кварталы без споров пропущены, текущего (он ещё идёт) нет
+// Законченный квартал или год (Р-62) и его победители
+export type SeasonResult = { kind: 'quarter' | 'year'; period: Period; winners: MemberTotal[] }
+
+// Победители законченных кварталов и лет, новые сверху, год — над своими кварталами (и когда в четвёртом споров
+// не было); периоды без споров пропущены, текущих (они ещё идут) нет
 export function seasonResults(room: SavedRoom, points: readonly TotalsPoint[], now: number): SeasonResult[] {
-  const current = quarterOf(now).from
-  const quarters = new Map<number, Period>()
+  const seasons = new Map<string, Omit<SeasonResult, 'winners'>>()
   for (const p of points) {
-    const quarter = quarterOf(p.at)
-    if (quarter.from < current) quarters.set(quarter.from, quarter)
+    const both = [
+      { kind: 'quarter', period: quarterOf(p.at) },
+      { kind: 'year', period: yearOf(p.at) },
+    ] as const
+    for (const s of both) if (s.period.to <= now) seasons.set(s.period.title, s)
   }
-  return [...quarters.values()]
-    .sort((a, b) => b.from - a.from)
-    .map((quarter) => {
-      const totals = periodTotals(periodPoints(room, points, quarter))
-      const best = Math.max(...totals.map((t) => t.total.amount))
-      return { quarter, winners: best > 0 ? totals.filter((t) => t.total.amount === best) : [] }
-    })
+  return [...seasons.values()]
+    .sort((a, b) => b.period.to - a.period.to || a.period.from - b.period.from)
+    .map((s) => ({ ...s, winners: winnersOf(room, points, s.period) }))
+}
+
+// Подпись строки «Победители…»: «кварталов со спорами — 2, лет — 1»; законченных лет нет — только кварталы
+export function seasonsCount(results: readonly SeasonResult[]): string {
+  const years = results.filter((r) => r.kind === 'year').length
+  return `кварталов со спорами — ${results.length - years}` + (years > 0 ? `, лет — ${years}` : '')
+}
+
+// Места для сообщения в чат: по убыванию итога, только те, чей итог в точках периода менялся
+function placesOf(room: SavedRoom, members: readonly MemberTotal[], points: readonly TotalsPoint[]): { name: string; amount: number }[] {
+  const changed = new Set(points.flatMap((p) => Object.keys(p.changes)))
+  return byTotal(members.filter((m) => changed.has(m.memberId))).map((m) => ({ name: nameOf(room, m.memberId), amount: m.total.amount }))
+}
+
+// «Позвать в чат» под «Итогами» (Р-62) — за выбранное: квартал и год текущие, поэтому «пока так». points и
+// members — точки и «Итоги» на экране; споров в периоде нет — звать не с чем, null
+export function chosenNews(room: SavedRoom, period: Period | null, points: readonly TotalsPoint[], members: readonly MemberTotal[]): ChatNews | null {
+  if (points.length === 0) return null
+  return { kind: 'season', room: room.name, period: period?.title ?? null, going: period !== null, totals: placesOf(room, members, points), best: [] }
+}
+
+// «Позвать в чат» под победителями (Р-62) — за последний законченный квартал; с ним кончился и год — за год, а
+// четвёртый квартал — его лучшими. points — за всё время; споров в периоде не было — null
+export function finishedNews(room: SavedRoom, points: readonly TotalsPoint[], now: number): ChatNews | null {
+  const quarter = quarterOf(quarterOf(now).from - 1)
+  const year = yearOf(quarter.from)
+  const withYear = year.to === quarter.to
+  const period = withYear ? year : quarter
+  const own = periodPoints(room, points, period)
+  if (own.length === 0) return null
+  const best = withYear ? winnersOf(room, points, quarter).map((w) => nameOf(room, w.memberId)) : []
+  return { kind: 'season', room: room.name, period: period.title, going: false, totals: placesOf(room, periodTotals(own), own), best }
 }
 
 // Победители словами: «Боря, +1 200 ₽ по 4 пари»; поровну — «Аня, +400 ₽ по 1 пари; Боря, +400 ₽ по 2 пари»;

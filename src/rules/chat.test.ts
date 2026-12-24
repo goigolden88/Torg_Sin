@@ -18,6 +18,9 @@ describe('screenLink', () => {
   it('«Расчёт» — без номера; хеш открытого экрана в адресе сайта не мешает', () => {
     expect(screenLink(SITE + '#/room/X/history', ROOM, { kind: 'settle' })).toBe(`${SITE}#/room/${ROOM}/settle`)
   })
+  it('«История» — без номера', () => {
+    expect(screenLink(SITE, ROOM, { kind: 'history' })).toBe(`${SITE}#/room/${ROOM}/history`)
+  })
 })
 
 describe('chatMessage: пари на обещание (Р-44)', () => {
@@ -142,5 +145,54 @@ describe('chatMessage: расчёт', () => {
       ],
     }
     expect(msg(news, 'PTS')).toBe(`Таблица очков комнаты „Шахматы“: Аня +30${_}очков, Вера 0${_}очков, Боря −30${_}очков. Посмотрите: ${LINK}`)
+  })
+})
+
+describe('chatMessage: итоги сезона (Р-62)', () => {
+  const season = {
+    kind: 'season',
+    room: 'Велопоход',
+    period: '2026 год',
+    going: false,
+    totals: [
+      { name: 'Боря', amount: 120000 },
+      { name: 'Аня', amount: 30000 },
+      { name: 'Вера', amount: -150000 },
+    ],
+    best: [],
+  } satisfies ChatNews
+  const LIST = `1. Боря +1${_}200${_}₽, 2. Аня +300${_}₽, 3. Вера −1${_}500${_}₽`
+
+  it('законченный год — места и лучший в 4-м квартале', () => {
+    expect(msg({ ...season, best: ['Аня'] })).toBe(`„Велопоход“, итоги за 2026 год: ${LIST}. Лучший в 4-м квартале — Аня. Посмотрите: ${LINK}`)
+  })
+  it('лучших несколько — все через запятую; нет — без строки', () => {
+    expect(msg({ ...season, best: ['Аня', 'Боря'] })).toBe(`„Велопоход“, итоги за 2026 год: ${LIST}. Лучшие в 4-м квартале — Аня, Боря. Посмотрите: ${LINK}`)
+    expect(msg(season)).toBe(`„Велопоход“, итоги за 2026 год: ${LIST}. Посмотрите: ${LINK}`)
+  })
+  it('идущий период — «пока так»; всё время', () => {
+    expect(msg({ ...season, period: '4-й квартал 2026', going: true })).toBe(`„Велопоход“, 4-й квартал 2026, пока так: ${LIST}. Посмотрите: ${LINK}`)
+    expect(msg({ ...season, period: null })).toBe(`„Велопоход“, итоги за всё время: ${LIST}. Посмотрите: ${LINK}`)
+  })
+  it('равные итоги — одно место, следующее — через одно', () => {
+    const totals = [
+      { name: 'Аня', amount: 100 },
+      { name: 'Боря', amount: 100 },
+      { name: 'Вера', amount: -200 },
+    ]
+    expect(msg({ ...season, totals })).toBe(`„Велопоход“, итоги за 2026 год: 1. Аня +1${_}₽, 1. Боря +1${_}₽, 3. Вера −2${_}₽. Посмотрите: ${LINK}`)
+  })
+  it('восемь — все; девять и больше — первые восемь и «и ещё»', () => {
+    const totals = (n: number) => Array.from({ length: n }, (_x, i) => ({ name: 'У' + (i + 1), amount: (n - i) * 100 }))
+    expect(msg({ ...season, totals: totals(8) })).toContain(`8. У8 +1${_}₽. Посмотрите`)
+    expect(msg({ ...season, totals: totals(9) })).toContain(`8. У8 +2${_}₽ и ещё 1. Посмотрите`)
+    expect(msg({ ...season, totals: totals(12) })).toContain(`8. У8 +5${_}₽ и ещё 4. Посмотрите`)
+  })
+  it('комната на очки — в очках', () => {
+    const totals = [
+      { name: 'Аня', amount: 30 },
+      { name: 'Боря', amount: -30 },
+    ]
+    expect(msg({ ...season, totals }, 'PTS')).toBe(`„Велопоход“, итоги за 2026 год: 1. Аня +30${_}очков, 2. Боря −30${_}очков. Посмотрите: ${LINK}`)
   })
 })
