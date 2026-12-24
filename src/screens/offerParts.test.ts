@@ -9,6 +9,7 @@ import {
   bidAskText,
   bidIsLarge,
   latestEndLine,
+  mayRevokeOffer,
   moreTermsLine,
   nextBid,
   offerSidesOf,
@@ -118,6 +119,33 @@ function simple(extra: Partial<OfferView> = {}): OfferView {
     ...extra,
   }
 }
+
+describe('«Отозвать» на экране пари (Р-64)', () => {
+  const may = (o: OfferView, now = T0 + MINUTE, me = 'B') => mayRevokeOffer(offerState(o), me, now)
+
+  it('открыто — автору, до последнего мига приёма; не автору — нет', () => {
+    expect(may(simple())).toBe(true)
+    expect(may(simple(), END - 1)).toBe(true)
+    expect(may(simple(), T0 + MINUTE, 'V')).toBe(false)
+  })
+
+  it('истекло — нет, и между опросами: статус из ответа ещё «open»', () => {
+    expect(may(simple(), END)).toBe(false)
+    expect(may(simple({ status: 'expired' }), END + HOUR)).toBe(false)
+  })
+
+  it('отозвано, принято, закрыто встречным — нет', () => {
+    expect(may(simple({ status: 'withdrawn', withdrawnAt: T0 + 1 }))).toBe(false)
+    expect(may(simple({ status: 'accepted', accepted: { by: 'V', at: T0 + 1 } }))).toBe(false)
+    expect(may(simple({ status: 'countered', closedBy: { offer: 'O3', at: T0 + 1 } }))).toBe(false)
+  })
+
+  it('торг: без встречных — да, со встречным — нет, не состоялся — нет', () => {
+    expect(may(auction())).toBe(true)
+    expect(may(auction({ bids: [bid('b1', 'V', 100000)] }))).toBe(false)
+    expect(may(auction(), END)).toBe(false)
+  })
+})
 
 describe('«Ещё условия» одной строкой', () => {
   const at = Date.UTC(2026, 11, 16, 9, 0)

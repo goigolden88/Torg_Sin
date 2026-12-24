@@ -1,8 +1,50 @@
 // Порядок голосов члена суда (#194): в порядке исходов спора, «оставить» — на месте утверждённого
 import { describe, expect, it } from 'vitest'
 import { NO_KEEP, SAME_CHANGE } from '../rules/appeal'
-import type { CourtVerdict } from '../rules/protocol'
-import { courtVoteOrder } from './courtParts'
+import type { ChatNews } from '../rules/chat'
+import type { CourtSeat, CourtVerdict, CourtView } from '../rules/protocol'
+import { courtCaseOf, courtVoteOrder, disputeNews } from './courtParts'
+
+describe('disputeNews: какое сообщение у «Позвать в чат» (Р-64)', () => {
+  const HOUR = 60 * 60 * 1000
+  const T0 = 1_000_000
+  const usual: ChatNews = { kind: 'event', condition: 'Дойдём за день', bank: 100, state: 'closed' }
+  // Суд из ведущей (A), Гены и Димы, запасных нет; votes — сколько мест проголосовало
+  const court = (votes: number): CourtView => ({
+    hostId: 'A',
+    seed: '5eed',
+    drawnAt: T0,
+    candidates: ['A', 'G', 'D'],
+    seats: ['A', 'G', 'D'].map((member, i): CourtSeat => ({
+      member,
+      since: T0,
+      until: T0 + 72 * HOUR,
+      replaced: null,
+      vote: i < votes ? { id: 'v' + i, at: T0 + HOUR + i, by: member, verdict: 'cancel' } : null,
+    })),
+    decision: null,
+  })
+  const news = (view: CourtView | null, now: number, target: 'event' | 'offer' | 'lot' = 'event') =>
+    disputeNews(courtCaseOf('X', { appeal: null, court: view }, 'A'), now, target, 'Дойдём за день', usual)
+
+  it('суда нет — обычное сообщение экрана', () => {
+    expect(news(null, T0)).toBe(usual)
+    expect(disputeNews(courtCaseOf('X', null, 'A'), T0, 'event', 'Дойдём за день', usual)).toBe(usual)
+  })
+
+  it('суд ждёт голосов — зовёт судей: у события, пари и лота', () => {
+    for (const target of ['event', 'offer', 'lot'] as const) {
+      expect(news(court(0), T0 + 2 * HOUR, target)).toEqual({ kind: 'court', target, title: 'Дойдём за день' })
+    }
+    expect(news(court(2), T0 + 2 * HOUR).kind).toBe('court')
+  })
+
+  it('суд решил — снова обычное: проголосовали все или сроки мест вышли между опросами', () => {
+    expect(news(court(3), T0 + 2 * HOUR)).toBe(usual)
+    expect(news(court(2), T0 + 72 * HOUR - 1).kind).toBe('court')
+    expect(news(court(2), T0 + 72 * HOUR)).toBe(usual)
+  })
+})
 
 // Проверка как у правил (checkCourtVote): «оставить» — только при утверждённом по апелляции, «изменить»
 // на утверждённый — нельзя

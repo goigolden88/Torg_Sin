@@ -41,7 +41,7 @@ import { BetFilterBar } from './BetFilterBar'
 import { addToAmount, basisLine, betFilterChips, betRows, betsEmptyText, outcomeTone, QUICK_SUMS, toneClass, type BetFilter, type BetSort } from './betParts'
 import { ChanceChart } from './ChanceChart'
 import { ChatButton } from './ChatButton'
-import { eventMayAppeal } from './courtParts'
+import { courtCaseOf, disputeNews, eventMayAppeal } from './courtParts'
 import { repeatEventHref } from './disputeParts'
 import { money, nameOf, StatusLine, SubjectFlag } from './eventParts'
 import { EventOutcome } from './EventOutcome'
@@ -195,7 +195,12 @@ export function EventScreen({ room, eventId, side, onUpdate }: { room: SavedRoom
           <ChatButton
             room={room}
             screen={{ kind: 'event', id: event.id }}
-            news={{ kind: 'event', condition: event.condition, bank: poolOdds(event.outcomes.map((o) => o.id), event.bets).bank, state: status }}
+            news={disputeNews(courtCaseOf(event.id, event.outcome, room.hostId, event.times), now, 'event', event.condition, {
+              kind: 'event',
+              condition: event.condition,
+              bank: poolOdds(event.outcomes.map((o) => o.id), event.bets).bank,
+              state: status,
+            })}
           />
         )}
       </div>

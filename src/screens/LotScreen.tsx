@@ -28,6 +28,7 @@ import { BetFilterBar } from './BetFilterBar'
 import type { BetFilter, BetSort } from './betParts'
 import { ChatButton } from './ChatButton'
 import { CourtBlock } from './CourtBlock'
+import { disputeNews } from './courtParts'
 import { repeatLotHref } from './disputeParts'
 import { money, nameOf } from './eventParts'
 import { historyHref } from './historyParts'
@@ -304,7 +305,6 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
                     room={room}
                     kind="lot"
                     target={l.id}
-                    title={l.title}
                     dispute={{ kind: 'lot', lot: state }}
                     c={c}
                     now={now}
@@ -341,7 +341,7 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
           <ChatButton
             room={room}
             screen={{ kind: 'lot', id: l.id }}
-            news={{
+            news={disputeNews(c, now, 'lot', l.title, {
               kind: 'lot',
               seller,
               title: l.title,
@@ -349,7 +349,7 @@ export function LotScreen({ room, lotId, onUpdate }: { room: SavedRoom; lotId: s
               state: open ? 'open' : winner && out.status !== 'failed' && out.status !== 'undelivered' ? 'sold' : 'other',
               start: l.start,
               best: winner ? winner.amount : (best?.amount ?? null),
-            }}
+            })}
           />
         )}
         <LotList room={room} clock={clock} current={l.id} />

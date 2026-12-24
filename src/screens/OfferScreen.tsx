@@ -1,7 +1,7 @@
 // Экран пари один на один (Р-04): условие, «как проверяем», автор и его сторона, кэф, суммы обеих
 // сторон с основанием, кому, гарант, «приём до» с отсчётом по времени сервера, «исход к», статус;
 // встречное — к какому пари, и встречные к этому. Действия — по правам из правил (offer.ts), без
-// своих проверок: «Принять» (checkAccept), «Отозвать» (checkWithdraw), «Встречное» (checkCounter);
+// своих проверок: «Принять» (checkAccept), «Отозвать» (mayRevokeOffer), «Встречное» (checkCounter);
 // кнопок, которых правила не позволяют, нет. Каждое — с окном подтверждения, синхронным замком и
 // номером запроса (Р-13). У принятого — блок «Исход» (OfferOutcome): отметки сторон, решение гаранта,
 // новый гарант, итог. Состояние — с сервера раз в 5 с (useRoom); нет связи — последнее известное,
@@ -27,7 +27,6 @@ import {
   checkOfferInput,
   checkOfferTimes,
   checkTakeBid,
-  checkWithdraw,
   counterInput,
   NEED_TIMES,
   offerStakes,
@@ -44,6 +43,7 @@ import { savedOffers, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
 import { BidList } from './BidList'
 import { ChatButton } from './ChatButton'
+import { disputeNews } from './courtParts'
 import { money, nameOf } from './eventParts'
 import { historyHref, offerPastNow } from './historyParts'
 import { mayCallChat, mayStartNew } from './memberParts'
@@ -55,10 +55,12 @@ import {
   amountsOddsLabel,
   auctionResultText,
   bidAskText,
+  mayRevokeOffer,
   nextBid,
   OddsField,
   oddsLabel,
   oddsNumber,
+  offerCourt,
   offerHref,
   offerMayAppeal,
   offerOutcomeOf,
@@ -130,8 +132,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
   const dropped = !mayStartNew(room)
   const acceptRefusal = checkAccept(state, me, roles, now)
   const mayAccept = acceptRefusal === null && !dropped
-  // Торг, который не состоялся (Р-37), уже закончен: отзывать нечего
-  const mayRevoke = checkWithdraw(state, me) === null && status !== 'failed'
+  const mayRevoke = mayRevokeOffer(state, me, now)
   const mayCounter = checkCounter(state, me, roles, now) === null && !dropped
   const stakes = stakesOf(offer)
   const sum = (n: number) => money(n, room.currency)
@@ -355,7 +356,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
           <ChatButton
             room={room}
             screen={{ kind: 'offer', id: offer.id }}
-            news={{
+            news={disputeNews(offerCourt(room, offer), now, 'offer', offer.condition, {
               kind: 'offer',
               author: nameOf(room, offer.authorId),
               condition: offer.condition,
@@ -366,7 +367,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
               ...(status === 'accepted' && stakes && { bank: stakes.bank }),
               ...(status === 'accepted' && { taker: nameOf(room, offer.accepted?.by ?? o.bidding?.best?.by ?? null) }),
               ...(offer.promise && { promise: { author: offer.promise.author, taker: offer.promise.taker } }),
-            }}
+            })}
           />
         )}
       </div>

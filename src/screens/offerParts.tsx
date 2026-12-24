@@ -10,6 +10,7 @@ import {
   auctionLatestEnd,
   bestBid,
   checkOfferSubject,
+  checkWithdraw,
   MAX_ODDS,
   MIN_ODDS,
   offerAmounts,
@@ -245,6 +246,12 @@ export function offerOutcomeOf(room: SavedRoom, o: OfferView, now: number): Offe
 // срока: подать некому — шага «Апелляция» нет, «Окончательно <дата>.» без оговорки
 export function offerMayAppeal(room: SavedRoom, o: OfferView, now: number): boolean {
   return appealBlock({ kind: 'offer', offer: offerState(o) }, offerCourt(room, o), courtRoomOf(room), now) === null
+}
+
+// «Отозвать» на экране (Р-64): правило разрешает (checkWithdraw) и пари на now ещё открыто. Истёкшее и не
+// состоявшийся торг уже закончены — отзывать нечего, хотя сервер отзыв истёкшего и принял бы
+export function mayRevokeOffer(state: OfferState, memberId: string, now: number): boolean {
+  return checkWithdraw(state, memberId) === null && offerStatus(state, now) === 'open'
 }
 
 // Номер участника стороны: автор или принявший
