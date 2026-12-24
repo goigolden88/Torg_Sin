@@ -211,7 +211,7 @@ export function NewEvent({
               {room.members.map((m) => (
                 <label key={m.id} className="chip">
                   <input type="radio" name="subject" checked={subject === m.id} onChange={() => setSubject(m.id)} />
-                  <span>{m.id === room.memberId ? `${m.name} (вы)` : m.name}</span>
+                  <span className="chip-name">{m.id === room.memberId ? `${m.name} (вы)` : m.name}</span>
                 </label>
               ))}
             </div>

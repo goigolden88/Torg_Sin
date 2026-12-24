@@ -660,6 +660,11 @@ h3 {
   background: var(--surface-2);
 }
 
+/* «По ссылке <имя> откроет комнату…»: имя до 30 знаков без пробелов (Р-63) */
+.panel > p {
+  overflow-wrap: anywhere;
+}
+
 .input.link {
   width: 100%;
   font-size: 0.9rem;
@@ -836,6 +841,15 @@ h3 {
   color: var(--text);
   font-weight: 600;
   text-align: center;
+}
+
+/* Кнопка с именем (Р-63): имя до 30 знаков без пробелов переносится внутри неё, с отступом от края сверху и
+   снизу. Строки плотнее ровно на этот отступ — «Ведущий — Аня» в две строки той же высоты, что и без него */
+.chip .chip-name {
+  min-width: 0;
+  padding-block: 0.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .chip.hot span {
@@ -2977,6 +2991,7 @@ h3 {
   flex: 1 1 10rem;
   min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere; /* имя до 30 знаков без пробелов — на новую строку, а не на сумму (Р-63) */
 }
 
 .party-sum {
@@ -3510,6 +3525,13 @@ h3 {
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* Имя до 30 знаков без пробелов — внутри карточки (Р-63) */
+.feed-step,
+.feed-waiting,
+.feed-label {
+  overflow-wrap: anywhere;
 }
 
 .feed-card.is-waiting .feed-step,

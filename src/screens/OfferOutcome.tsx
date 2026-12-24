@@ -558,7 +558,7 @@ function NominateForm({
           {candidates.map((id) => (
             <label key={id} className="chip">
               <input type="radio" name="offer-nominee" value={id} checked={chosen === id} onChange={() => setChosen(id)} />
-              <span>{nameOf(room, id)}</span>
+              <span className="chip-name">{nameOf(room, id)}</span>
             </label>
           ))}
         </div>

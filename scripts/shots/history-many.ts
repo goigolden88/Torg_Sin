@@ -6,7 +6,8 @@ import { api, Device, fits, PASSWORD, pickPoint, SITE, sleep, type Cdp, type Ser
 // пробелов; итоги почти равны у двух первых и у двух последних. Проверки — на ширине прогона, на телефоне
 // ещё и на 320 px: семь подписей (три первых, три последних и своя), одна серая линия, одна своя; подписи не
 // наезжают, не выходят за рисунок и за край окна, имя и сумма — как в «Итогах»; подсказка точки — целиком.
-// Длинное имя в «Итогах» и в том же списке «Расчёта» — внутри строки и не на сумме
+// Длинное имя в «Итогах» и в том же списке «Расчёта» — внутри строки и не на сумме; «Расчёт» — без прокрутки
+// вбок на всех ширинах (на телефоне — ещё 360 и 320 px)
 const LONG = 'АлександрийКонстантинопольский' // 30 знаков — MAX_MEMBER_NAME (src/rules/room.ts), длиннее сервер не примет
 const NAMES = ['Аня', 'Боря', 'Вера', LONG, 'Гена', 'Даша', 'Егор', 'Женя']
 
@@ -167,10 +168,13 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
         return bad
       })()`)
 
-    // «Расчёт»: тот же список с тем же именем. Прокрутку всей страницы здесь не меряем: на 320 px её даёт
-    // длинное имя в карточке «Кто кому» (.party-who) — вне #216
+    // «Расчёт»: тот же список с тем же именем и прокрутка всей страницы — длинное имя есть и в карточке «Кто
+    // кому» (#228; сами карточки меряет часть long-name)
     const checkSettle = async (width: number) => {
       const bad = await names('.settle-all')
+      if (!(await host.eval<string>(`[...document.querySelectorAll('.party-who')].map((w) => w.innerText).join(' ')`)).includes(LONG)) bad.push('в «Кто кому» нет длинного имени')
+      const scroll = await host.eval<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+      if (scroll > 0) bad.push(`прокрутка вбок ${scroll} px`)
       await host.shot('122c-raschet-vosem')
       return bad.map((b) => `Расчёт, восемь участников, на ${width} px: ${b}`)
     }
@@ -187,8 +191,10 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
     await host.eval('document.fonts.ready.then(() => true)')
     bad.push(...(await checkSettle(size.width)))
     if (size.width < 600) {
-      await host.resize({ name: '320', width: 320, height: 700 })
-      bad.push(...(await checkSettle(320)))
+      for (const narrow of [{ name: '360', width: 360, height: 780 }, { name: '320', width: 320, height: 700 }]) {
+        await host.resize(narrow)
+        bad.push(...(await checkSettle(narrow.width)))
+      }
       await host.resize(size)
     }
     if (bad.length > 0) throw new Error(bad.join('\n'))

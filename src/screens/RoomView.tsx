@@ -845,7 +845,7 @@ function DevicePanel({ room, isHost, onClose }: { room: SavedRoom; isHost: boole
             {room.members.map((m) => (
               <label key={m.id} className="chip">
                 <input type="radio" name="device-member" value={m.id} checked={member === m.id} onChange={() => choose(m.id)} />
-                <span>{m.id === room.memberId ? `${m.name} (вы)` : m.name}</span>
+                <span className="chip-name">{m.id === room.memberId ? `${m.name} (вы)` : m.name}</span>
               </label>
             ))}
           </div>

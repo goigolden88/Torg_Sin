@@ -60,6 +60,7 @@ import { historyMany } from './shots/history-many.ts'
 import { host } from './shots/host.ts'
 import { known } from './shots/known.ts'
 import { layout } from './shots/layout.ts'
+import { longName } from './shots/long-name.ts'
 import { lots } from './shots/lots.ts'
 import { members } from './shots/members.ts'
 import { news } from './shots/news.ts'
@@ -267,6 +268,11 @@ const SCENARIOS: Scenario[] = [
     name: 'history-many',
     about: '«График итогов» в комнате из восьми: семь подписей и серая линия, длинное имя, почти равные итоги, подсказка; на телефоне — и на 320 px (122b); список участников «Расчёта» (122c)',
     perSize: (c, size) => historyMany(c.cdp, size, c.startServer),
+  },
+  {
+    name: 'long-name',
+    about: 'имена в 30 знаков без пробелов: «Кто кому» в обе стороны, лента, кнопки выбора в формах, новый гарант, «Для кого»; короткие — как раньше; на телефоне — и на 320 и 360 px (230–238)',
+    perSize: (c, size) => longName(c.cdp, size, c.startServer),
   },
   { name: 'backup', about: '«Скачать копию комнаты»: кнопка, файл, сервер не отдал копию (124–126)', perSize: (c, size) => backup(c.cdp, size, c.startServer) },
   {

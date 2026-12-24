@@ -172,7 +172,7 @@ export function NewChoice({
               {room.members.map((m) => (
                 <label key={m.id} className="chip">
                   <input type="radio" name="choice-recipient" value={m.id} checked={recipient === m.id} onChange={() => setRecipient(m.id)} />
-                  <span>
+                  <span className="chip-name">
                     {m.name}
                     {m.id === room.hostId ? ' — ведущий' : ''}
                   </span>
