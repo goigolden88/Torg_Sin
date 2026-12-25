@@ -479,4 +479,33 @@ describe('хранилище на устройстве', () => {
     const again = createStore(factory)
     expect((await again.listRooms()).map((r) => [r.id, r.memberId, r.server])).toEqual([['A', 'MB', 'http://localhost:8787']])
   })
+
+  it('все заявки (Р-65): новые сверху, на месте после перезапуска; убрана одна — остальные и комнаты целы', async () => {
+    const factory = new IDBFactory()
+    const first = createStore(factory)
+    expect(await first.listJoins()).toEqual([])
+    const join = (roomId: string, savedAt: number, status: SavedJoin['status'] = 'waiting'): SavedJoin => ({
+      roomId,
+      server: 'http://localhost:8787',
+      invite: 'приглашение',
+      name: 'Боря',
+      memberId: 'MB',
+      key: 'ключ-' + roomId,
+      roomName: 'Комната ' + roomId,
+      hostName: 'Аня',
+      status,
+      savedAt,
+    })
+    await first.saveJoin(join('A', 1, 'rejected'))
+    await first.saveJoin(join('B', 2))
+    await first.saveRoom(room('C', 3))
+    await first.close()
+
+    const again = createStore(factory)
+    expect(await again.listJoins()).toEqual([join('B', 2), join('A', 1, 'rejected')])
+    await again.removeJoin('A')
+    await again.removeJoin('Z') // нет такой — ничего
+    expect(await again.listJoins()).toEqual([join('B', 2)])
+    expect((await again.listRooms()).map((r) => r.id)).toEqual(['C'])
+  })
 })

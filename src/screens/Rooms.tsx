@@ -6,11 +6,13 @@
 // внизу списка.
 // Список или открытое — на любой ширине одно из двух (класс .open у .rooms): комнаты на компьютере —
 // в меню слева (#167, Р-50), рядом с открытым списка нет. Под списком — «Вставить ссылку» (PasteLink):
-// у приложения с экрана «Домой» адресной строки нет; она же — своим экраном #/paste из меню
+// у приложения с экрана «Домой» адресной строки нет; она же — своим экраном #/paste из меню.
+// Над комнатами — поданные, но не впущенные заявки этого телефона (Р-65, useSavedJoins): в меню и «Сводке»
+// их нет — заявка ещё не комната
 import type { ReactNode } from 'react'
 import { currencyLabel } from '../rules/currency'
 import type { DeviceLink, InviteLink } from '../rules/link'
-import { savedEvents, savedLots, savedOffers, savedSettlement, type SavedRoom } from '../store/db'
+import { savedEvents, savedLots, savedOffers, savedSettlement, type SavedJoin, type SavedRoom } from '../store/db'
 import { BackLink } from './BackLink'
 import { choiceHref } from './choiceParts'
 import { ChoiceScreen } from './ChoiceScreen'
@@ -20,6 +22,7 @@ import { CreateRoom } from './CreateRoom'
 import { eventHref } from './eventParts'
 import { EventScreen } from './EventScreen'
 import { HistoryScreen } from './HistoryScreen'
+import { joinHref, joinStatusText, pendingJoins } from './joinParts'
 import { JoinRoom } from './JoinRoom'
 import { lotHref } from './lotParts'
 import { LotScreen } from './LotScreen'
@@ -37,6 +40,7 @@ import { SettleScreen } from './SettleScreen'
 import { Summary } from './Summary'
 import { copyNote } from './summaryParts'
 import { roomClock } from './useRoom'
+import { useSavedJoins } from './useSavedJoins'
 import type { SavedRooms } from './useSavedRooms'
 import type { CardFrom } from './versusParts'
 
@@ -65,6 +69,8 @@ export function openRoomId(view: RoomsView): string | null {
 
 export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
   const { rooms, storeError, upsert, remove } = saved
+  const { joins, forget } = useSavedJoins(view.kind === 'list', upsert)
+  const pending = pendingJoins(joins ?? [], rooms ?? [])
 
   const wide =
     view.kind === 'event' ||
@@ -95,9 +101,9 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
           <a className="button" href="#/new" aria-current={view.kind === 'new' ? 'page' : undefined}>
             Создать комнату
           </a>
-          {rooms === null ? (
+          {rooms === null || (rooms.length === 0 && joins === null) ? (
             <p className="hint">Загружаю…</p>
-          ) : rooms.length === 0 ? (
+          ) : rooms.length === 0 && pending.length === 0 ? (
             <div className="card">
               <p className="empty">Комнат пока нет.</p>
               <p className="hint">
@@ -107,6 +113,9 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
             </div>
           ) : (
             <ul className="room-list">
+              {pending.map((j) => (
+                <JoinRow key={j.roomId} join={j} onForget={forget} />
+              ))}
               {closedLast(rooms).map((r) => {
                 const copy = copyNote(r, now)
                 return (
@@ -192,6 +201,26 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
         </section>
       </div>
     </div>
+  )
+}
+
+// Заявка этого телефона (Р-65): строка ведёт на экран ожидания — там же и «Попроситься снова»;
+// отклонённую можно убрать
+function JoinRow({ join, onForget }: { join: SavedJoin; onForget: (join: SavedJoin) => void }) {
+  const rejected = join.status === 'rejected'
+  return (
+    <li className="join-item">
+      <a className="room-item" href={joinHref(join)}>
+        <span className="room-name">{join.roomName}</span>
+        <span className="hint">ведущий — {join.hostName}</span>
+        <span className={'join-status' + (rejected ? ' rejected' : '')}>{joinStatusText(join)}</span>
+      </a>
+      {rejected && (
+        <button className="button secondary" type="button" onClick={() => onForget(join)} aria-label={`Убрать заявку в комнату «${join.roomName}»`}>
+          Убрать
+        </button>
+      )}
+    </li>
   )
 }
 
