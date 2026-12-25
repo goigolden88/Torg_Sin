@@ -26,9 +26,9 @@ import { lifeItems, mayCallChat } from './memberParts'
 import { offerHref } from './offerParts'
 import {
   chosenNews,
-  defaultPeriod,
   emptyText,
   finishedNews,
+  openingPeriod,
   PERIOD_KINDS,
   periodPoints,
   periodText,
@@ -65,7 +65,7 @@ export function HistoryScreen({ room, onUpdate }: { room: SavedRoom; onUpdate: (
       <BackLink href={back} />
       <h2 className="room-title">История — {room.name}</h2>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
-      <Seasons room={room} past={all} now={now} ready={clock !== null || sync.state === 'fail'} />
+      <Seasons room={room} past={all} now={now} fresh={clock !== null} offline={sync.state === 'fail'} />
       <section className="history-list" aria-label="Прошедшее">
         <h3>Прошедшие события, пари, лоты и выборы</h3>
         {all.length === 0 ? (
@@ -165,19 +165,20 @@ export function HistoryRow({ room, item }: { room: SavedRoom; item: HistoryItem 
 }
 
 // Сезоны (Р-59): выбор «Квартал · Год · Всё время» (окончательных споров в комнате нет — без него), «Итоги» и
-// график за выбранное, победители законченных кварталов и лет. Выбор при открытии — defaultPeriod, один раз; дальше
-// меняет только человек. ready — время сервера известно (или связи нет): до первого ответа часы телефона и
-// старая копия могли бы выбрать не тот период, поэтому вместо «Итогов» — «Загружаю итоги…». past — прошедшее
+// график за выбранное, победители законченных кварталов и лет. Выбор при открытии — openingPeriod, один раз по ответу
+// сервера; дальше меняет только человек. fresh — время сервера известно: до первого ответа часы телефона и
+// старая копия могли бы выбрать не тот период, поэтому вместо «Итогов» — «Загружаю итоги…»; offline — связи нет:
+// период по копии показан, но не закреплён. past — прошедшее
 // комнаты: словам пустого периода. Вышедшему и «выбывшему» «Позвать в чат» нет (mayCallChat)
-function Seasons({ room, past, now, ready }: { room: SavedRoom; past: readonly HistoryItem[]; now: number; ready: boolean }) {
+function Seasons({ room, past, now, fresh, offline }: { room: SavedRoom; past: readonly HistoryItem[]; now: number; fresh: boolean; offline: boolean }) {
   const [chosen, setChosen] = useState<PeriodKind | null>(null)
   const points = totalsSeries(room, savedEvents(room), savedOffers(room), now, savedLots(room), savedChoices(room))
   const settlement = savedSettlement(room)
   const total = settlement?.members ?? null
   if (points.length === 0) return total && <Totals room={room} members={total} />
-  if (chosen === null && !ready) return <p className="hint">Загружаю итоги…</p>
-  const kind = chosen ?? defaultPeriod(points, now)
-  if (chosen === null) setChosen(kind)
+  if (chosen === null && !fresh && !offline) return <p className="hint">Загружаю итоги…</p>
+  const { kind, keep } = openingPeriod(chosen, points, now, fresh)
+  if (keep !== chosen) setChosen(keep)
 
   const period = kind === 'quarter' ? quarterOf(now) : kind === 'year' ? yearOf(now) : null
   const shown = period ? periodPoints(room, points, period) : points
