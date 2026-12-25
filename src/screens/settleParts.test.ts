@@ -12,6 +12,7 @@ import {
   myPromises,
   myTotalLine,
   nothingFinal,
+  overpayText,
   partyAction,
   partyCards,
   pendingDisputes,
@@ -263,6 +264,25 @@ describe('режим «кто кому»', () => {
     expect(modeChange(sent, host, 'A')).toBe('locked')
     const settled = { ...sent, members: settlement.members.map((m) => ({ ...m, balance: 0 })), transfers: [transfer({ status: 'received' })] }
     expect(modeChange(settled, host, 'A')).toBe('can')
+  })
+})
+
+describe('переплата в окне «Перевёл» / «Получил» (Р-66)', () => {
+  it('меньше подсказки и ровно — слов нет', () => {
+    for (const kind of ['send', 'receive'] as const) {
+      expect(overpayText(kind, 10000, 20000, 'RUB')).toBeNull()
+      expect(overpayText(kind, 20000, 20000, 'RUB')).toBeNull()
+    }
+  })
+
+  it('больше, хоть на копейку, — на сколько и чей станет долг', () => {
+    expect(overpayText('send', 20000000, 30000, 'RUB')).toBe(
+      `Это на 199${N}700${N}₽ больше, чем по подсказке. Долг станет обратным: должны будут уже вам. Проверьте, нет ли лишнего нуля.`,
+    )
+    expect(overpayText('receive', 60000, 50000, 'RUB')).toBe(
+      `Это на 100${N}₽ больше, чем по подсказке. Долг станет обратным: должны будете уже вы. Проверьте, нет ли лишнего нуля.`,
+    )
+    expect(overpayText('send', 30001, 30000, 'RUB')).toContain(`Это на 0,01${N}₽ больше`)
   })
 })
 

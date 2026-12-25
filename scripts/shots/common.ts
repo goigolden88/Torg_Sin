@@ -383,6 +383,15 @@ export class Device {
     await sleep(200)
   }
 
+  // Снимок одного экрана как есть, без вытягивания на всю страницу: видно, сколько занимает прижатое снизу
+  async shotScreen(file: string): Promise<void> {
+    await sleep(400)
+    const { data } = await this.cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, this.session)
+    const path = join(OUT, `${this.size.name}-${this.theme}-${file}.png`)
+    await writeFile(path, Buffer.from(data, 'base64'))
+    console.log('  снимок', path)
+  }
+
   // Снимок на другой ширине (событие на 1024 px), затем — обратно
   async shotAt(size: Size, file: string): Promise<void> {
     const own = this.size

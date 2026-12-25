@@ -1,4 +1,4 @@
-import { api, confirmTwice, Device, FEED, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, confirmTwice, Device, FEED, fits, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари «Торг до …» (#117, Р-37). Свой запасной сервер с подставными часами: конец торга — сдвигом часов.
 // Комната «Регата»: Аня — ведущая (гарант по умолчанию), Боря, Вера, Гена; на устройства — ссылкой для
@@ -77,11 +77,59 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
     if (step !== '100') throw new Error(`Шаг торга не подставлен: «${step}»`)
     await boryaPhone.waitText('Торг закончится не позже')
     await boryaPhone.waitText('Конец торга')
-    const form = await boryaPhone.waitIn('.offer-summary', 'соперник — не меньше 1 000 ₽ на „не сбудется“ (старт, кэф 1 к 3,3)')
+    // Правила торга целиком — под стартом и шагом; прижата одна строка сумм (Р-66, #234)
+    const form = await boryaPhone.waitIn('.more-terms .offer-summary', 'соперник — не меньше 1 000 ₽ на „не сбудется“ (старт, кэф 1 к 3,3)')
     if (form.includes('банк')) throw new Error('В сводке торга банк до встречных: ' + form)
+    await boryaPhone.waitIn('.form-ticket', 'Вы 300 ₽ · соперник от 1 000 ₽')
     if (await boryaPhone.eval<boolean>(`!!document.querySelector('input[name="offer-to"]')`)) throw new Error('У торга есть выбор адресата')
     await noScroll(boryaPhone, 'Форма торга')
     await boryaPhone.shot('142-torg-forma')
+    // Маленький телефон (#234): прижатая часть — не выше трети экрана, и с отказом проверки тоже; «Предложить пари» —
+    // на экране при любой прокрутке, гарант докручивается выше прижатой части
+    if (size.width < 600) {
+      const pinned = async (where: string) => {
+        for (const small of [{ name: '320', width: 320, height: 568 }, { name: '360', width: 360, height: 640 }]) {
+          await boryaPhone.resize(small)
+          const bad = await boryaPhone.eval<string[]>(`(async () => {
+            const bad = []
+            const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            const ticket = document.querySelector('.form-ticket')
+            const button = ticket.querySelector('button[type="submit"]')
+            const height = ticket.getBoundingClientRect().height
+            if (height > innerHeight / 3) bad.push('прижатая часть ' + Math.round(height) + ' px из ' + innerHeight)
+            const end = document.documentElement.scrollHeight
+            for (const at of [0, 0.25, 0.5, 0.75, 1]) {
+              scrollTo(0, end * at)
+              await frame()
+              const r = button.getBoundingClientRect()
+              if (r.top < 0 || r.bottom > innerHeight + 0.5) bad.push('«Предложить пари» не на экране, прокрутка ' + at)
+            }
+            const none = document.querySelector('input[name="offer-guarantor"][value="none"]').closest('label')
+            none.scrollIntoView({ block: 'center' })
+            await frame()
+            if (none.getBoundingClientRect().bottom > ticket.getBoundingClientRect().top) bad.push('гарант под прижатой частью')
+            return bad
+          })()`)
+          bad.push(...(await boryaPhone.eval<string[]>(fits('.form-ticket, .form-ticket p, .form-ticket .button, .more-terms .offer-summary', '.form-ticket .row'))))
+          if (bad.length > 0) throw new Error(`${where} на ${small.width} × ${small.height}:\n${bad.join('\n')}`)
+          await noScroll(boryaPhone, `${where}, ${small.width} px`)
+        }
+      }
+      await pinned('Форма торга')
+      await boryaPhone.shotScreen('142b-torg-forma-ekran')
+      await boryaPhone.resize({ name: '320', width: 320, height: 568 })
+      await boryaPhone.shotScreen('142b-torg-forma-ekran')
+      // Самый длинный отказ формы торга — вместо строки сумм
+      const expected = await fieldValue(boryaPhone, 'Исход к')
+      await boryaPhone.fill('Исход к', await fieldValue(boryaPhone, 'Конец торга'))
+      await boryaPhone.press('Предложить пари')
+      await boryaPhone.waitIn('.form-ticket .error', '«Исход к» — не раньше чем через 30 минут после конца торга')
+      await pinned('Форма торга с отказом')
+      await boryaPhone.resize({ name: '320', width: 320, height: 568 })
+      await boryaPhone.shotScreen('142c-torg-otkaz-ekran')
+      await boryaPhone.fill('Исход к', expected)
+      await boryaPhone.resize(size)
+    }
     await boryaPhone.press('Предложить')
     await boryaPhone.waitIn(MODAL, 'Начать торг?')
     await boryaPhone.waitIn(MODAL, 'Лучшее встречное к концу торга примется само')

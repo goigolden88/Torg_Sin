@@ -16,7 +16,8 @@
 // «На кону», сумма (или обещания) и «Кому»; «Как примут», кэф, старт и шаг торга, сроки, гарант и предмет —
 // под «Ещё условия» (раскрывается на месте, свёрнутое — одной строкой текущих значений, moreTermsLine).
 // Отказ проверки — «Ещё условия» раскрываются: причина может быть там. Сводка «Вы ставите… банк…» и
-// «Предложить пари» — снизу, видны всегда (на телефоне — прижаты к низу экрана). Шапка — «Новый спор» с
+// «Предложить пари» — снизу, видны всегда (на телефоне — прижаты к низу экрана); у торга прижата одна строка
+// (auctionLine) или ошибка вместо неё, правила торга целиком — под стартом и шагом (#234). Шапка — «Новый спор» с
 // переключателем видов (head, NewDispute)
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createOffer } from '../api'
@@ -45,6 +46,7 @@ import { useEscape } from './BackLink'
 import { REPEAT_NOTE } from './disputeParts'
 import { money, nameOf, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import {
+  auctionLine,
   auctionSummary,
   latestEndLine,
   moreTermsLine,
@@ -475,18 +477,23 @@ export function NewOffer({
               )}
               {!auction && !promised && <OddsField a={a} b={b} onA={setA} onB={setB} mine="Вы рискуете" theirs="Соперник" />}
               {auction && (
-                <div className="times">
-                  <label className="field">
-                    <span>Старт, {sign}</span>
-                    <input className="input" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Например: 1000" autoComplete="off" />
-                    <span className="hint">Наименьшая сумма соперника</span>
-                  </label>
-                  <label className="field">
-                    <span>Шаг, {sign}</span>
-                    <input className="input" inputMode="decimal" value={stepText} onChange={(e) => setStep(e.target.value)} autoComplete="off" />
-                    <span className="hint">{step === null ? 'Подставлено 10 % старта' : 'Новое встречное больше лучшего хотя бы на шаг'}</span>
-                  </label>
-                </div>
+                <>
+                  <div className="times">
+                    <label className="field">
+                      <span>Старт, {sign}</span>
+                      <input className="input" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Например: 1000" autoComplete="off" />
+                      <span className="hint">Наименьшая сумма соперника</span>
+                    </label>
+                    <label className="field">
+                      <span>Шаг, {sign}</span>
+                      <input className="input" inputMode="decimal" value={stepText} onChange={(e) => setStep(e.target.value)} autoComplete="off" />
+                      <span className="hint">{step === null ? 'Подставлено 10 % старта' : 'Новое встречное больше лучшего хотя бы на шаг'}</span>
+                    </label>
+                  </div>
+                  <div className="offer-summary">
+                    <p>{auctionSummary({ side: mySide, amount: parse(amount), start: startUnits, step: parse(stepText), currency: room.currency })}</p>
+                  </div>
+                </>
               )}
               <div className="times">
                 <label className="field">
@@ -568,16 +575,19 @@ export function NewOffer({
           {room.members.length < SMALL_ROOM && <p className="hint">{SMALL_ROOM_NOTE}</p>}
         </div>
 
-        {/* Сводка и «Предложить пари» — видны всегда: на телефоне прижаты к низу экрана (.form-ticket) */}
-        <div className="form-ticket">
+        {/* Сводка и «Предложить пари» — видны всегда: на телефоне прижаты к низу экрана (.form-ticket);
+            у торга — одной строкой, ошибка — вместо неё (#234) */}
+        <div className={'form-ticket' + (auction ? ' short' : '')}>
           {promised ? (
             <div className="offer-summary" aria-live="polite">
               <p>{promiseSummary(promise, theirText)}</p>
             </div>
           ) : auction ? (
-            <div className="offer-summary" aria-live="polite">
-              <p>{auctionSummary({ side: mySide, amount: parse(amount), start: startUnits, step: parse(stepText), currency: room.currency })}</p>
-            </div>
+            !error && (
+              <div className="offer-summary" aria-live="polite">
+                <p>{auctionLine({ amount: parse(amount), start: startUnits, currency: room.currency })}</p>
+              </div>
+            )
           ) : (
             <Summary side={mySide} a={a} b={b} amount={amount} code={code} currency={room.currency} />
           )}

@@ -40,6 +40,7 @@ import {
   MODES,
   myPromises,
   nothingFinal,
+  overpayText,
   partyAction,
   partyCards,
   pendingDisputes,
@@ -560,7 +561,8 @@ function AskWindow({
   return <AmountWindow ask={ask} room={room} busy={busy} onClose={onClose} onDone={onDone} />
 }
 
-// «Перевёл» / «Получил»: сумма из подсказки, можно изменить (частями)
+// «Перевёл» / «Получил»: сумма из подсказки, можно изменить (частями); больше подсказки — словами, на сколько и что
+// долг станет обратным, кнопка — «Да, всё равно» (Р-66)
 function AmountWindow({
   ask,
   room,
@@ -580,6 +582,7 @@ function AmountWindow({
   const name = nameOf(room, ask.debt.other)
   const send = ask.kind === 'send'
   const sum = parsed?.ok ? sumText(parsed.units, room.currency) : null
+  const over = parsed?.ok ? overpayText(ask.kind, parsed.units, ask.debt.amount, room.currency) : null
   const question = send ? (sum ? `Вы перевели ${sum}?` : 'Сколько вы перевели?') : sum ? `Вы получили ${sum}?` : 'Сколько вы получили?'
 
   function prepare(): Prepared {
@@ -593,7 +596,7 @@ function AmountWindow({
   }
 
   return (
-    <Window question={question} button={send ? 'Да, перевёл' : 'Да, получил'} busyLabel="Отмечаю…" busy={busy} roomId={room.id} prepare={prepare} onClose={onClose} onDone={onDone} focusButton={false}>
+    <Window question={question} button={over ? 'Да, всё равно' : send ? 'Да, перевёл' : 'Да, получил'} busyLabel="Отмечаю…" busy={busy} roomId={room.id} prepare={prepare} onClose={onClose} onDone={onDone} focusButton={false}>
       <p>
         {send ? 'Кому' : 'От кого'}: <strong>{name}</strong>. По подсказке — {sumText(ask.debt.amount, room.currency)}; перевели частями — укажите, сколько на
         самом деле.
@@ -603,6 +606,11 @@ function AmountWindow({
         <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoComplete="off" autoFocus />
         {parsed && !parsed.ok && amount.trim() !== '' && <span className="hint">{parsed.error}</span>}
       </label>
+      {over && (
+        <p className="warn" role="alert">
+          {over}
+        </p>
+      )}
       <p className="hint">
         {send
           ? `${name} подтвердит «Получил»; до тех пор перевод ждёт подтверждения, но в балансе уже учтён. Ошиблись — «Отозвать».`
