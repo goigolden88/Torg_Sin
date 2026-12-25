@@ -130,6 +130,29 @@ export async function auction(cdp: Cdp, size: Size, startServer: ServerModule['s
       await boryaPhone.fill('Исход к', expected)
       await boryaPhone.resize(size)
     }
+    // Отказ — до первой правки (#239): поправили поле — ошибки нет, на её месте снова строка сумм, «Ещё условия»
+    // раскрыты; выбор кнопкой (сторона) — тоже правка
+    const refuse = async () => {
+      await boryaPhone.fill('Старт, ₽', '')
+      await boryaPhone.press('Предложить пари')
+      await boryaPhone.waitCount('.form-ticket .error', 1)
+      await boryaPhone.waitCount('.form-ticket .offer-summary', 0)
+    }
+    const mended = async (where: string, line: string) => {
+      await boryaPhone.waitCount('.form-ticket .error', 0)
+      await boryaPhone.waitIn('.form-ticket', line)
+      await boryaPhone.waitCount('#offer-more', 1)
+      await noScroll(boryaPhone, where)
+    }
+    await refuse()
+    await boryaPhone.shotScreen('142d-torg-otkaz')
+    await boryaPhone.press('Не сбудется')
+    await mended('Форма торга: сменили сторону', 'Введите старт торга')
+    await boryaPhone.press('Сбудется')
+    await refuse()
+    await boryaPhone.fill('Старт, ₽', '1000')
+    await mended('Форма торга: вписали старт', 'Вы 300 ₽ · соперник от 1 000 ₽')
+    await boryaPhone.shotScreen('142e-torg-otkaz-ispravlen')
     await boryaPhone.press('Предложить')
     await boryaPhone.waitIn(MODAL, 'Начать торг?')
     await boryaPhone.waitIn(MODAL, 'Лучшее встречное к концу торга примется само')

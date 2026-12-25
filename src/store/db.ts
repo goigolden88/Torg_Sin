@@ -157,7 +157,7 @@ export type Store = {
   listJoins(): Promise<SavedJoin[]>
   getJoin(roomId: string): Promise<SavedJoin | undefined>
   saveJoin(join: SavedJoin): Promise<void>
-  // «Убрать» у отклонённой заявки (Р-65): запись уходит с устройства
+  // «Убрать» у заявки (Р-65, Р-67): запись уходит с устройства
   removeJoin(roomId: string): Promise<void>
   // Впустили: комната записана, заявка убрана — одной транзакцией
   admitJoin(room: SavedRoom): Promise<void>

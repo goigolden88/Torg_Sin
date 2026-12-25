@@ -214,11 +214,11 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.shot('112a-pozvat-v-chat')
 
     // «Перевёл» — окно с суммой из подсказки; частями — 100 ₽; двойное нажатие — один перевод
-    // Лишний ноль (Р-66, #234): словами, на сколько больше и чей станет долг, кнопка — «Да, всё равно»; ровно и
-    // меньше — окно прежнее
-    const over = async (sum: string, more: string | null, usual: string, whose: string, where: string) => {
+    // Лишний ноль (Р-66, #234): словами, на сколько больше и что будет дальше — по режиму (Р-67), кнопка — «Да, всё
+    // равно»; ровно и меньше — окно прежнее
+    const over = async (sum: string, more: string | null, usual: string, next: string, where: string) => {
       await host.fill('Сумма', sum)
-      if (more) await host.waitIn('.modal .warn', `Это на ${more} больше, чем по подсказке. Долг станет обратным: ${whose}. Проверьте, нет ли лишнего нуля.`)
+      if (more) await host.waitIn('.modal .warn', `Это на ${more} больше, чем по подсказке. ${next}. Проверьте, нет ли лишнего нуля.`)
       else await sleep(200)
       const seen = await host.eval<{ button: string; warn: boolean }>(`({ button: document.querySelector('.modal .button').innerText.trim(), warn: !!document.querySelector('.modal .warn') })`)
       if (seen.button !== (more ? 'Да, всё равно' : usual) || seen.warn !== !!more) throw new Error(`${where}, ${sum} на ${size.width} px: ${JSON.stringify(seen)}`)
@@ -241,7 +241,7 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.press('Перевёл')
     await host.waitIn('.modal', 'Вы перевели 300 ₽?')
     await host.waitIn('.modal', 'Кому: Боря')
-    await over('200000', '199 700 ₽', 'Да, перевёл', 'должны будут уже вам', 'Окно «Перевёл»')
+    await over('200000', '199 700 ₽', 'Да, перевёл', 'Долг станет обратным: должны будут уже вам', 'Окно «Перевёл»')
     await overShot('Окно «Перевёл» с лишним нулём', '113b-perevyol-lishniy-nol')
     await over('300', null, 'Да, перевёл', '', 'Окно «Перевёл»')
     await over('100', null, 'Да, перевёл', '', 'Окно «Перевёл»')
@@ -254,6 +254,9 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.waitIn('.party', 'Вы отметили «Перевёл» 100 ₽ — ждёт «Получил»')
     await host.waitIn('.party', 'Отозвать')
     await host.waitCount('.transfer', 2)
+    // Подсказка стала другой — «Скопировано» было о прежнем сообщении, надписи больше нет (#239)
+    const stale = await host.eval<string>(`document.querySelector('.chat-call').innerText`)
+    if (!stale.includes('Позвать в чат') || stale.includes('Скопировано')) throw new Error('«Позвать в чат» после перевода: ' + stale)
     // В «Переводах» свой «Перевёл» — строкой без «Отозвать»: он в карточке (#195)
     await host.waitIn('[aria-label="Переводы"]', 'Аня (вы) → Боря: 100 ₽')
     await journal('Расчёт: перевёл частями')
@@ -271,11 +274,11 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await tall('Окно смены режима')
     await host.shot('114-okno-smena-rezhima')
     await escape()
-    // «Получил» до её отметки — то же о переплате, долг станет вашим
+    // «Получил» до её отметки — то же о переплате, но без обратного долга: «Кто кому» пересчитается (Р-67)
     await host.waitCount('.modal', 0)
     await host.press('Получил')
     await host.waitIn('.modal', 'Вы получили 600 ₽?')
-    await over('6000', '5 400 ₽', 'Да, получил', 'должны будете уже вы', 'Окно «Получил»')
+    await over('6000', '5 400 ₽', 'Да, получил', '«Кто кому» пересчитается между всеми', 'Окно «Получил»')
     await overShot('Окно «Получил» с лишним нулём', '113c-poluchil-lishniy-nol')
     await over('600', null, 'Да, получил', '', 'Окно «Получил»')
     await escape()

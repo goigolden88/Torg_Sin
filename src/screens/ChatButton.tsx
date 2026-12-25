@@ -7,12 +7,15 @@ import { chatMessage, screenLink, type ChatNews, type ChatScreen } from '../rule
 import type { SavedRoom } from '../store/db'
 import { siteUrl } from './LinkBox'
 
-type Copy = 'idle' | 'copied' | 'failed'
+// Чем кончилось копирование и какого текста: сообщение с тех пор сменилось (начался суд, другая сумма) — надпись
+// была о прежнем, её не показываем
+type Copy = { done: 'copied' | 'failed'; text: string }
 
 export function ChatButton({ room, screen, news }: { room: SavedRoom; screen: ChatScreen; news: ChatNews }) {
-  const [copy, setCopy] = useState<Copy>('idle')
+  const [copy, setCopy] = useState<Copy | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const text = chatMessage(news, room.currency, screenLink(siteUrl(), room.id, screen))
+  const done = copy?.text === text ? copy.done : null
 
   async function call() {
     if (typeof navigator.share === 'function') {
@@ -26,9 +29,9 @@ export function ChatButton({ room, screen, news }: { room: SavedRoom; screen: Ch
     }
     try {
       await navigator.clipboard.writeText(text)
-      setCopy('copied')
+      setCopy({ done: 'copied', text })
     } catch {
-      setCopy('failed')
+      setCopy({ done: 'failed', text })
       requestAnimationFrame(() => field.current?.select())
     }
   }
@@ -40,8 +43,8 @@ export function ChatButton({ room, screen, news }: { room: SavedRoom; screen: Ch
           Позвать в чат
         </button>
       </div>
-      {copy === 'copied' && <p className="ok">Скопировано — вставьте в чат компании</p>}
-      {copy === 'failed' && (
+      {done === 'copied' && <p className="ok">Скопировано — вставьте в чат компании</p>}
+      {done === 'failed' && (
         <>
           <p className="error">Не скопировалось — сообщение выделено, скопируйте его вручную</p>
           <textarea ref={field} className="input textarea" value={text} readOnly rows={3} aria-label="Сообщение в чат" onFocus={(e) => e.target.select()} />

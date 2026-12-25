@@ -1,8 +1,9 @@
 // Заявки в «Моих комнатах» (Р-65, #233). Свой запасной сервер, три комнаты; Боря просится по ссылке и
 // закрывает приложение (перезагрузка): заявка — строкой в списке, «Комнат пока нет» нет, строка ведёт на
 // экран ожидания, список спрашивает сервер один раз, а не опросом. Отклонили — «ведущий отклонил заявку»;
-// впустили, пока приложение было закрыто, — комната в списке без ссылки; «Убрать» — строки нет и после
-// перезагрузки; сервер пропал — ждущая заявка на месте, ошибки нет. Замер (правила вёрстки, п. 11) — с
+// впустили, пока приложение было закрыто, — комната в списке без ссылки; «Убрать» у отклонённой — строки нет и
+// после перезагрузки; у ждущей (Р-67) — вопрос, «Оставить», «Убрать»; ответ сервера об убранной опоздал — ни
+// строки, ни комнаты; сервер пропал — ждущая заявка на месте, ошибки нет, убирается так же. Замер (правила вёрстки, п. 11) — с
 // названием и именем без пробелов; на телефоне — и на 320 и 360 px
 import { api, Device, PASSWORD, SITE, sleep, type Cdp, type ServerModule, type Size } from './common.ts'
 import { measure } from './settings.ts'
@@ -89,14 +90,65 @@ export async function joins(cdp: Cdp, size: Size, startServer: ServerModule['sta
     await measure(phone, 'Заявки рядом с комнатой', PARTS, size)
     await phone.shot('J3-zayavki-i-komnata')
 
-    // 4. «Убрать» — запись ушла с телефона
-    await phone.press('Убрать')
+    // 4. «Убрать» у отклонённой — без вопроса, запись ушла с телефона
+    const inRow = async (name: string, button: string) => {
+      const done = await phone.eval<boolean>(`(() => {
+        const row = [...document.querySelectorAll('.join-item')].find((r) => r.querySelector('.room-name').innerText.trim() === ${JSON.stringify(name)})
+        const b = [...(row?.querySelectorAll('button') ?? [])].find((x) => x.innerText.trim() === ${JSON.stringify(button)})
+        b?.click()
+        return !!b
+      })()`)
+      if (!done) throw new Error(`У заявки «${name}» нет кнопки «${button}»`)
+    }
+    await inRow('Дача 2026', 'Убрать')
     await phone.waitCount('.join-item', 1)
     await reopen()
     await phone.waitCount('.join-item', 1)
     await without('Дача 2026', 'Заявку убрали')
 
-    // 5. Нет связи — ждущая заявка на месте, ошибки на экране нет
+    // 5. «Убрать» у ждущей (Р-67) — сначала вопрос; «Оставить» — строка на месте
+    await inRow(LONG_ROOM, 'Убрать')
+    await phone.waitIn('.join-item .confirm', 'Если ведущий потом впустит, комнату она уже не откроет — проситься придётся заново')
+    await measure(phone, 'Вопрос «Убрать»', PARTS + ', .join-item .confirm, .join-item .confirm p', size)
+    await phone.shot('J4-ubrat-zhdushchuyu')
+    await inRow(LONG_ROOM, 'Оставить')
+    await phone.waitCount('.join-item .confirm', 0)
+    await phone.waitCount('.join-item', 1)
+
+    // 6. Убрали, пока ответ сервера «впустили» в пути (4 с): ни опрос экрана ожидания, ни проверка списка не
+    // возвращают строку и не заводят комнату
+    const late = await create('Рыбалка на Вуоксе', 'Гена')
+    await ask(late, 'Рыбалка на Вуоксе')
+    await phone.goto('about:blank')
+    await decide(late, 'admit')
+    await phone.onNewDocument(`(() => {
+      const real = window.fetch
+      window.fetch = async (...args) => {
+        const res = await real(...args)
+        if (String(args[0]?.url ?? args[0]).includes(${JSON.stringify(late.roomId)})) await new Promise((r) => setTimeout(r, 4000))
+        return res
+      }
+    })()`)
+    await reopen()
+    await phone.waitCount('.join-item', 2)
+    await phone.press('Рыбалка на Вуоксе')
+    await phone.waitText('Вы попросились как Боря')
+    await phone.eval(`location.hash = '#/'`)
+    await phone.waitCount('.join-item', 2)
+    await inRow('Рыбалка на Вуоксе', 'Убрать')
+    await phone.waitCount('.join-item .confirm', 1)
+    await inRow('Рыбалка на Вуоксе', 'Убрать')
+    await phone.waitCount('.join-item', 1)
+    await sleep(5000)
+    await without('Рыбалка на Вуоксе', 'Поздний ответ об убранной заявке')
+    if ((await phone.eval<string>('location.hash')) !== '#/') throw new Error('Поздний ответ об убранной заявке увёл с «Моих комнат»')
+    await reopen()
+    await phone.waitCount('.join-item', 1)
+    await phone.waitCount('.room-list a[href^="#/room/"]', 1)
+    await without('Рыбалка на Вуоксе', 'Убранная заявка после перезагрузки')
+
+    // 7. Нет связи — ждущая заявка на месте, ошибки на экране нет; убрать её можно и так — строки нет и после
+    // перезагрузки
     await server.close()
     closed = true
     await reopen()
@@ -104,6 +156,14 @@ export async function joins(cdp: Cdp, size: Size, startServer: ServerModule['sta
     await sleep(500)
     await phone.waitCount('.join-item', 1)
     await without('Нет связи', 'Нет связи с сервером')
+    await inRow(LONG_ROOM, 'Убрать')
+    await phone.waitCount('.join-item .confirm', 1)
+    await inRow(LONG_ROOM, 'Убрать')
+    await phone.waitCount('.join-item', 0)
+    await reopen()
+    await phone.waitIn('.room-list', 'Футбол по средам')
+    await phone.waitCount('.join-item', 0)
+    await without(LONG_ROOM, 'Ждущую заявку убрали')
   } finally {
     if (!closed) await server.close()
   }

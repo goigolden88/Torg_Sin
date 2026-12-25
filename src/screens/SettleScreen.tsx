@@ -558,20 +558,22 @@ function AskWindow({
   if (ask.kind === 'mode') return <ModeWindow room={room} current={settlement.mode} busy={busy} onClose={onClose} onDone={onDone} />
   if (ask.kind === 'act') return <ActWindow transfer={ask.transfer} button={ask.button} room={room} busy={busy} onClose={onClose} onDone={onDone} />
   if (ask.kind === 'promise') return <PromiseWindow promise={ask.promise} button={ask.button} room={room} busy={busy} onClose={onClose} onDone={onDone} />
-  return <AmountWindow ask={ask} room={room} busy={busy} onClose={onClose} onDone={onDone} />
+  return <AmountWindow ask={ask} room={room} mode={settlement.mode} busy={busy} onClose={onClose} onDone={onDone} />
 }
 
 // «Перевёл» / «Получил»: сумма из подсказки, можно изменить (частями); больше подсказки — словами, на сколько и что
-// долг станет обратным, кнопка — «Да, всё равно» (Р-66)
+// будет дальше — по режиму расчёта (Р-67), кнопка — «Да, всё равно» (Р-66)
 function AmountWindow({
   ask,
   room,
+  mode,
   busy,
   onClose,
   onDone,
 }: {
   ask: { kind: 'send' | 'receive'; debt: Debt }
   room: SavedRoom
+  mode: SettleModeView
   busy: MutableRefObject<boolean>
   onClose: () => void
   onDone: () => Promise<void>
@@ -582,7 +584,7 @@ function AmountWindow({
   const name = nameOf(room, ask.debt.other)
   const send = ask.kind === 'send'
   const sum = parsed?.ok ? sumText(parsed.units, room.currency) : null
-  const over = parsed?.ok ? overpayText(ask.kind, parsed.units, ask.debt.amount, room.currency) : null
+  const over = parsed?.ok ? overpayText(ask.kind, parsed.units, ask.debt.amount, room.currency, mode) : null
   const question = send ? (sum ? `Вы перевели ${sum}?` : 'Сколько вы перевели?') : sum ? `Вы получили ${sum}?` : 'Сколько вы получили?'
 
   function prepare(): Prepared {
