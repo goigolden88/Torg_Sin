@@ -8,7 +8,7 @@ import { checkJoin } from './joinParts'
 
 export type SavedJoins = {
   joins: SavedJoin[] | null // null — ещё читаются (или список закрыт)
-  forget: (join: SavedJoin) => void // «Убрать» у отклонённой: запись уходит с телефона
+  forget: (join: SavedJoin) => void // «Убрать»: запись уходит с телефона, на сервер — ничего
 }
 
 export function useSavedJoins(active: boolean, onAdmitted: (room: SavedRoom) => void): SavedJoins {

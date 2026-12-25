@@ -27,8 +27,9 @@ export function admittedRoom(join: SavedJoin, state: RoomStateResponse, now: num
 // Что стало с заявкой после проверки; same — осталась как есть: ждём, нет связи, другой отказ сервера
 export type JoinCheck = { kind: 'admitted'; room: SavedRoom } | { kind: 'rejected'; join: SavedJoin } | { kind: 'same' }
 
-// Одна проверка ждущей заявки (не опрос). Пока шёл запрос, ту же заявку могли решить на экране ожидания
-// или подать новую поверх — тогда ответ о старой ничего не меняет: записанный ключ не теряется
+// Одна проверка ждущей заявки (не опрос). Пока шёл запрос, ту же заявку могли решить на экране ожидания,
+// подать новую поверх или убрать (Р-67) — тогда ответ о старой ничего не меняет: записанный ключ не теряется,
+// убранная не возвращается и комнату не заводит
 export async function checkJoin(
   join: SavedJoin,
   db: Pick<Store, 'getRoom' | 'getJoin' | 'saveJoin' | 'admitJoin'>,
@@ -61,6 +62,9 @@ export function pendingJoins(joins: readonly SavedJoin[], rooms: readonly SavedR
 export function joinHref(join: SavedJoin): string {
   return inviteLink('', join)
 }
+
+// Вопрос «Убрать» у ждущей заявки (Р-67): ключ заявки уходит с телефона, а сама заявка у ведущего остаётся
+export const FORGET_CONFIRM = 'Убрать заявку? Если ведущий потом впустит, комнату она уже не откроет — проситься придётся заново.'
 
 export function joinStatusText(join: SavedJoin): string {
   return join.status === 'rejected' ? 'ведущий отклонил заявку' : 'ждём, пока ведущий впустит'

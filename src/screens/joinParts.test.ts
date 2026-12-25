@@ -114,6 +114,16 @@ describe('заявка в «Моих комнатах»: разовая пров
     }
   })
 
+  it('пока шёл запрос, заявку убрали — ответ её не возвращает и комнату не заводит (Р-67)', async () => {
+    for (const answer of [rejected, admitted, waiting, offline]) {
+      const { db, calls, check } = await setup(answer, join(), (d) => d.removeJoin(ROOM))
+      expect(await check()).toEqual({ kind: 'same' })
+      expect(calls).toHaveLength(1)
+      expect(await db.listJoins()).toEqual([])
+      expect(await db.listRooms()).toEqual([])
+    }
+  })
+
   it('комната уже на устройстве — не спрашиваем и не заменяем; в списке заявки нет', async () => {
     const { db, calls, check } = await setup(admitted)
     const own = { ...admittedRoom(join(), state, 50), key: 'ключ-телефона' }

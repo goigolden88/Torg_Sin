@@ -9,11 +9,11 @@
 // у приложения с экрана «Домой» адресной строки нет; она же — своим экраном #/paste из меню.
 // Над комнатами — поданные, но не впущенные заявки этого телефона (Р-65, useSavedJoins): в меню и «Сводке»
 // их нет — заявка ещё не комната
-import type { ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { currencyLabel } from '../rules/currency'
 import type { DeviceLink, InviteLink } from '../rules/link'
 import { savedEvents, savedLots, savedOffers, savedSettlement, type SavedJoin, type SavedRoom } from '../store/db'
-import { BackLink } from './BackLink'
+import { BackLink, useEscape } from './BackLink'
 import { choiceHref } from './choiceParts'
 import { ChoiceScreen } from './ChoiceScreen'
 import { ClaimDevice } from './ClaimDevice'
@@ -22,7 +22,7 @@ import { CreateRoom } from './CreateRoom'
 import { eventHref } from './eventParts'
 import { EventScreen } from './EventScreen'
 import { HistoryScreen } from './HistoryScreen'
-import { joinHref, joinStatusText, pendingJoins } from './joinParts'
+import { FORGET_CONFIRM, joinHref, joinStatusText, pendingJoins } from './joinParts'
 import { JoinRoom } from './JoinRoom'
 import { lotHref } from './lotParts'
 import { LotScreen } from './LotScreen'
@@ -205,9 +205,16 @@ export function Rooms({ view, saved }: { view: RoomsView; saved: SavedRooms }) {
 }
 
 // Заявка этого телефона (Р-65): строка ведёт на экран ожидания — там же и «Попроситься снова»;
-// отклонённую можно убрать
+// убрать можно любую (Р-67): отклонённую — сразу, ждущую — с вопросом: впустят — она комнату уже не откроет
 function JoinRow({ join, onForget }: { join: SavedJoin; onForget: (join: SavedJoin) => void }) {
   const rejected = join.status === 'rejected'
+  const [asked, setAsked] = useState(false)
+  // Отклонили, пока вопрос открыт, — спрашивать больше не о чем
+  const asking = asked && !rejected
+  useEscape(
+    useCallback(() => setAsked(false), []),
+    asking,
+  )
   return (
     <li className="join-item">
       <a className="room-item" href={joinHref(join)}>
@@ -215,8 +222,25 @@ function JoinRow({ join, onForget }: { join: SavedJoin; onForget: (join: SavedJo
         <span className="hint">ведущий — {join.hostName}</span>
         <span className={'join-status' + (rejected ? ' rejected' : '')}>{joinStatusText(join)}</span>
       </a>
-      {rejected && (
-        <button className="button secondary" type="button" onClick={() => onForget(join)} aria-label={`Убрать заявку в комнату «${join.roomName}»`}>
+      {asking ? (
+        <div className="confirm" role="group" aria-label={`Убрать заявку в комнату «${join.roomName}»?`}>
+          <p>{FORGET_CONFIRM}</p>
+          <div className="row">
+            <button className="button" type="button" onClick={() => onForget(join)}>
+              Убрать
+            </button>
+            <button className="button secondary" type="button" onClick={() => setAsked(false)}>
+              Оставить
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() => (rejected ? onForget(join) : setAsked(true))}
+          aria-label={`Убрать заявку в комнату «${join.roomName}»`}
+        >
           Убрать
         </button>
       )}

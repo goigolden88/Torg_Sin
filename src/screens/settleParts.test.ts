@@ -9,6 +9,7 @@ import {
   memberNumbers,
   modeChange,
   modeLabel,
+  MODES,
   myPromises,
   myTotalLine,
   nothingFinal,
@@ -269,20 +270,30 @@ describe('режим «кто кому»', () => {
 
 describe('переплата в окне «Перевёл» / «Получил» (Р-66)', () => {
   it('меньше подсказки и ровно — слов нет', () => {
-    for (const kind of ['send', 'receive'] as const) {
-      expect(overpayText(kind, 10000, 20000, 'RUB')).toBeNull()
-      expect(overpayText(kind, 20000, 20000, 'RUB')).toBeNull()
+    for (const mode of MODES) {
+      for (const kind of ['send', 'receive'] as const) {
+        expect(overpayText(kind, 10000, 20000, 'RUB', mode)).toBeNull()
+        expect(overpayText(kind, 20000, 20000, 'RUB', mode)).toBeNull()
+      }
     }
   })
 
-  it('больше, хоть на копейку, — на сколько и чей станет долг', () => {
-    expect(overpayText('send', 20000000, 30000, 'RUB')).toBe(
+  it('«По ставкам»: больше, хоть на копейку, — на сколько и чей станет долг', () => {
+    expect(overpayText('send', 20000000, 30000, 'RUB', 'stakes')).toBe(
       `Это на 199${N}700${N}₽ больше, чем по подсказке. Долг станет обратным: должны будут уже вам. Проверьте, нет ли лишнего нуля.`,
     )
-    expect(overpayText('receive', 60000, 50000, 'RUB')).toBe(
+    expect(overpayText('receive', 60000, 50000, 'RUB', 'stakes')).toBe(
       `Это на 100${N}₽ больше, чем по подсказке. Долг станет обратным: должны будете уже вы. Проверьте, нет ли лишнего нуля.`,
     )
-    expect(overpayText('send', 30001, 30000, 'RUB')).toContain(`Это на 0,01${N}₽ больше`)
+    expect(overpayText('send', 30001, 30000, 'RUB', 'stakes')).toContain(`Это на 0,01${N}₽ больше`)
+  })
+
+  it('«Меньше переводов»: на сколько и что «Кто кому» пересчитается — про обратный долг ни слова (Р-67)', () => {
+    for (const kind of ['send', 'receive'] as const) {
+      expect(overpayText(kind, 30000, 20000, 'RUB', 'fewest')).toBe(
+        `Это на 100${N}₽ больше, чем по подсказке. «Кто кому» пересчитается между всеми. Проверьте, нет ли лишнего нуля.`,
+      )
+    }
   })
 })
 

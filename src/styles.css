@@ -599,7 +599,8 @@ a.button {
   font-size: 0.9rem;
 }
 
-/* Заявка в «Моих комнатах» (Р-65): строка-ссылка и «Убрать» у отклонённой — рядом, на узком — под строкой */
+/* Заявка в «Моих комнатах» (Р-65): строка-ссылка и «Убрать» — рядом, на узком — под строкой; вопрос «Убрать»
+   у ждущей (Р-67) — под строкой во всю ширину */
 .join-item {
   display: flex;
   flex-wrap: wrap;
@@ -611,6 +612,19 @@ a.button {
   flex: 1 1 14rem;
   min-width: 0;
   border-style: dashed;
+}
+
+.join-item .confirm {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.join-item .confirm > * {
+  margin: 0;
+}
+
+.join-item .confirm > p {
+  margin-bottom: 0.5rem;
 }
 
 /* имя ведущего — до 30 знаков без пробелов (Р-63) */

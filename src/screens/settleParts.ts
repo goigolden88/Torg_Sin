@@ -132,12 +132,16 @@ export function pendingDisputes(events: readonly EventView[], offers: readonly O
 export type Debt = { other: string; amount: number }
 
 // Переплата в окне «Перевёл» (send) / «Получил» (receive), Р-66: сумма больше подсказки «кто кому» — на сколько и
-// что долг станет обратным; не больше — null. Не запрет: правила расчёта переплату принимают (Р-32)
-export function overpayText(kind: 'send' | 'receive', units: number, debt: number, currency: string): string | null {
+// что будет дальше; не больше — null. «По ставкам» долг пары станет обратным; в «Меньше переводов» долги
+// раскладываются заново между всеми — обратного долга может и не быть, пересчитается «Кто кому» (Р-67). Не
+// запрет: правила расчёта переплату принимают (Р-32)
+export function overpayText(kind: 'send' | 'receive', units: number, debt: number, currency: string, mode: SettleModeView): string | null {
   if (units <= debt) return null
-  return `Это на ${sumText(units - debt, currency)} больше, чем по подсказке. Долг станет обратным: ${
-    kind === 'send' ? 'должны будут уже вам' : 'должны будете уже вы'
-  }. Проверьте, нет ли лишнего нуля.`
+  const next =
+    mode === 'fewest'
+      ? '«Кто кому» пересчитается между всеми'
+      : `Долг станет обратным: ${kind === 'send' ? 'должны будут уже вам' : 'должны будете уже вы'}`
+  return `Это на ${sumText(units - debt, currency)} больше, чем по подсказке. ${next}. Проверьте, нет ли лишнего нуля.`
 }
 
 // «Кто кому» карточками (Р-50, #174): по человеку и направлению — «Вы → Боря» (out), «Вера → вам» (in).

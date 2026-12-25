@@ -219,9 +219,19 @@ function Waiting({
   onRejected: (join: SavedJoin) => void
 }) {
   const [note, setNote] = useState('')
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
 
   const tick = useCallback(async () => {
     const res = await fetchRoom(join.server, join.roomId, join.key)
+    // С экрана ушли, пока шёл запрос: заявку проверят «Мои комнаты», а если её там убрали (Р-67) — поздний ответ
+    // не вернёт строку и не заведёт комнату
+    if (!open.current) return
     if (res.ok) {
       const room = admittedRoom(join, res.value, Date.now())
       try {
