@@ -58,6 +58,7 @@ import { help } from './shots/help.ts'
 import { history } from './shots/history.ts'
 import { historyMany } from './shots/history-many.ts'
 import { host } from './shots/host.ts'
+import { joins } from './shots/joins.ts'
 import { known } from './shots/known.ts'
 import { layout } from './shots/layout.ts'
 import { longName } from './shots/long-name.ts'
@@ -252,6 +253,11 @@ const SCENARIOS: Scenario[] = [
   { name: 'offer-outcomes', about: 'исход пари: отметки сторон, гарант, новый гарант, окончательно (55–63)', perSize: (c, size) => offerOutcomes(c.cdp, size, c.startServer) },
   { name: 'courts', about: 'апелляция и суд по событию и по пари, одна «Позвать в чат»; истёкшее пари (80–93)', perSize: (c, size) => courts(c.cdp, size, c.startServer) },
   { name: 'paste-link', about: '«Вставить ссылку» и заметка про экран «Домой» на iPhone (64–68)', perSize: (c, size) => pasteLink(c.cdp, size, c.startServer) },
+  {
+    name: 'joins',
+    about: 'заявки в «Моих комнатах»: ждёт, отклонена, рядом с комнатой, впустили при закрытом приложении, «Убрать», нет связи (J1–J3)',
+    perSize: (c, size) => joins(c.cdp, size, c.startServer),
+  },
   { name: 'subjects', about: 'предмет спора: событие и пари о ком-то, пометки (91–98)', perSize: (c, size) => subjects(c.cdp, size, c.startServer) },
   { name: 'known', about: '«Исход уже известен»: досрочно в событии и в пари (99–106)', perSize: (c, size) => known(c.cdp, size, c.startServer) },
   {

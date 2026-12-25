@@ -599,6 +599,36 @@ a.button {
   font-size: 0.9rem;
 }
 
+/* Заявка в «Моих комнатах» (Р-65): строка-ссылка и «Убрать» у отклонённой — рядом, на узком — под строкой */
+.join-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.join-item .room-item {
+  flex: 1 1 14rem;
+  min-width: 0;
+  border-style: dashed;
+}
+
+/* имя ведущего — до 30 знаков без пробелов (Р-63) */
+.join-item .hint {
+  overflow-wrap: anywhere;
+}
+
+.join-status {
+  color: var(--warn);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* не --no: мелким на светлой теме он бледнее 4,5 : 1 */
+.join-status.rejected {
+  color: var(--text);
+}
+
 .room-name,
 .room-title {
   font-weight: 600;

@@ -1,6 +1,7 @@
 // Вход по ссылке-приглашению (Р-03): что за комната → имя → «Попроситься» → ожидание, пока
 // ведущий впустит (опрос сервера раз в 5 секунд, пока экран открыт). Заявка с ключом
-// записывается на устройстве: закрыли и открыли ссылку снова — снова ожидание, а не новая заявка.
+// записывается на устройстве: закрыли и открыли ссылку снова — снова ожидание, а не новая заявка;
+// сюда же ведёт строка заявки в «Моих комнатах» (Р-65).
 // Сервер — из ссылки; «Настройки» не меняются
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { fetchRoom, joinRoom, previewRoom } from '../api'
@@ -8,8 +9,9 @@ import type { InviteLink } from '../rules/link'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { checkMemberName, MAX_MEMBER_NAME } from '../rules/room'
 import { ulid } from '../rules/ulid'
-import { store, withState, type SavedJoin, type SavedRoom } from '../store/db'
+import { store, type SavedJoin, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
+import { admittedRoom } from './joinParts'
 import { REJECTED_HINT } from './memberParts'
 import { usePoll } from './usePoll'
 
@@ -221,21 +223,7 @@ function Waiting({
   const tick = useCallback(async () => {
     const res = await fetchRoom(join.server, join.roomId, join.key)
     if (res.ok) {
-      const base: SavedRoom = {
-        id: join.roomId,
-        server: join.server,
-        memberId: res.value.me,
-        key: join.key,
-        invite: null,
-        name: join.roomName,
-        currency: '',
-        hostId: '',
-        createdAt: 0,
-        members: [],
-        savedAt: Date.now(),
-        syncedAt: null,
-      }
-      const room = withState(base, res.value, Date.now())
+      const room = admittedRoom(join, res.value, Date.now())
       try {
         await store().admitJoin(room)
       } catch {

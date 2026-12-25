@@ -154,8 +154,11 @@ export type Store = {
   saveRoom(room: SavedRoom): Promise<void>
   // Вышел из комнаты (Р-40): комната уходит из «Моих комнат»; вернуться — по ссылке-приглашению
   removeRoom(id: string): Promise<void>
+  listJoins(): Promise<SavedJoin[]>
   getJoin(roomId: string): Promise<SavedJoin | undefined>
   saveJoin(join: SavedJoin): Promise<void>
+  // «Убрать» у отклонённой заявки (Р-65): запись уходит с устройства
+  removeJoin(roomId: string): Promise<void>
   // Впустили: комната записана, заявка убрана — одной транзакцией
   admitJoin(room: SavedRoom): Promise<void>
   close(): Promise<void>
@@ -199,11 +202,19 @@ export function createStore(factory: IDBFactory): Store {
     async removeRoom(id) {
       await write([ROOMS], (tx) => tx.objectStore(ROOMS).delete(id))
     },
+    // Новые сверху, как комнаты
+    async listJoins() {
+      const all = (await done((await db()).transaction(JOINS, 'readonly').objectStore(JOINS).getAll())) as SavedJoin[]
+      return all.sort((a, b) => b.savedAt - a.savedAt || (a.roomId < b.roomId ? 1 : -1))
+    },
     async getJoin(roomId) {
       return (await done((await db()).transaction(JOINS, 'readonly').objectStore(JOINS).get(roomId))) as SavedJoin | undefined
     },
     async saveJoin(join) {
       await write([JOINS], (tx) => tx.objectStore(JOINS).put(join))
+    },
+    async removeJoin(roomId) {
+      await write([JOINS], (tx) => tx.objectStore(JOINS).delete(roomId))
     },
     async admitJoin(room) {
       await write([ROOMS, JOINS], (tx) => {
