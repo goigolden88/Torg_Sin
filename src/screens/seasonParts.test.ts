@@ -8,6 +8,7 @@ import {
   defaultPeriod,
   emptyText,
   finishedNews,
+  openingPeriod,
   periodPoints,
   periodText,
   periodTotals,
@@ -147,6 +148,16 @@ describe('итоги за период', () => {
     expect(defaultPeriod(points, NOW)).toBe('quarter')
     expect(defaultPeriod(points, msk(2027, 1, 1, 0))).toBe('all')
     expect(defaultPeriod(points, msk(2026, 5, 1))).toBe('all')
+  })
+
+  it('без связи выбор показан, но не закреплён; ответил сервер — посчитан заново и дальше не меняется', () => {
+    const late = msk(2027, 1, 1, 0) // часы телефона убежали в новый квартал
+    const offline = openingPeriod(null, points, late, false)
+    expect(offline).toEqual({ kind: 'all', keep: null })
+    const back = openingPeriod(offline.keep, points, NOW, true)
+    expect(back).toEqual({ kind: 'quarter', keep: 'quarter' })
+    expect(openingPeriod(back.keep, points, late, true).kind).toBe('quarter')
+    expect(openingPeriod('year', points, late, false)).toEqual({ kind: 'year', keep: 'year' }) // человек выбрал сам
   })
 })
 

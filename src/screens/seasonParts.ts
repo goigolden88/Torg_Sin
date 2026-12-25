@@ -77,6 +77,14 @@ export function defaultPeriod(points: readonly TotalsPoint[], now: number): Peri
   return inside(points, quarterOf(now)).length > 0 ? 'quarter' : 'all'
 }
 
+// Что показать и что запомнить выбором: выбор человека — всегда он; иначе — выбор при открытии, и запоминается он только
+// по ответу сервера (fresh). Без связи — по старой копии и часам телефона: показан, но не закреплён, связь
+// вернулась — посчитан заново
+export function openingPeriod(chosen: PeriodKind | null, points: readonly TotalsPoint[], now: number, fresh: boolean): { kind: PeriodKind; keep: PeriodKind | null } {
+  const kind = chosen ?? defaultPeriod(points, now)
+  return { kind, keep: chosen ?? (fresh ? kind : null) }
+}
+
 // Точки графика за период, накопленные итоги — с нуля. Участники — кто в игре и те из вышедших и «выбывших»,
 // чей итог в периоде менялся; по порядку входа
 export function periodPoints(room: SavedRoom, points: readonly TotalsPoint[], period: Period): TotalsPoint[] {
