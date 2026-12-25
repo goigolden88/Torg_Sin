@@ -2744,13 +2744,24 @@ h3 {
 }
 
 /* Отступ сверху и снизу — у самих частей строки, а не у строки: имя-ссылка занимает всю её высоту (≥ 44 px,
-   Р-60), строка от этого не выше */
-.lead-row {
-  display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+   Р-60), строка от этого не выше. Место делят так (#234): имя — сколько ему нужно, итог — остальное, но не уже
+   суммы и самого длинного слова основания; рядом не встают — итог под именем, а имя длиннее строки
+   переносится (Р-63) */
+.lead-row,
+.lead-body {
+  display: flex;
   align-items: baseline;
-  column-gap: 0.75rem;
-  padding: 0 0.9rem;
+  column-gap: 0.5rem;
+}
+
+.lead-body {
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.lead-row {
+  padding: 0 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: var(--surface-2);
@@ -2819,10 +2830,12 @@ h3 {
 }
 
 .lead-rank {
+  flex: 0 0 1.25rem;
   font-variant-numeric: tabular-nums;
 }
 
 .lead-name {
+  flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -2832,8 +2845,10 @@ h3 {
   overflow-wrap: anywhere; /* имя до 30 знаков без пробелов — на новую строку, а не на сумму (#216) */
 }
 
-/* Итог справа, основание — под ним: имени остаётся место и на 320 px */
+/* Итог справа, основание — под ним и переносится по словам: имени остаётся место и на 320 px */
 .lead-total {
+  flex: 1 0 0;
+  min-width: min-content;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -2841,6 +2856,22 @@ h3 {
 .lead-total .hint {
   display: block;
   font-size: 0.85rem;
+  overflow-wrap: normal; /* у .hint — anywhere: слово рвалось бы посередине */
+}
+
+@media (min-width: 600px) {
+  .lead-row,
+  .lead-body {
+    column-gap: 0.75rem;
+  }
+
+  .lead-row {
+    padding: 0 0.9rem;
+  }
+
+  .lead-rank {
+    flex-basis: 1.5rem;
+  }
 }
 
 /* «Все / С моим участием» — чипы по ширине надписи, как фильтры ленты; не влезли — переносятся */
@@ -3737,6 +3768,26 @@ h3 {
 .form-ticket > *,
 .form-ticket .row {
   margin: 0;
+}
+
+/* Торг (#234): прижаты одна строка сумм (или ошибка) и кнопки в один ряд — на 320 × 568 не выше трети экрана;
+   правила торга — в форме. Кнопкам тесно — надпись переносится по слову */
+.form-ticket.short .offer-summary {
+  padding: 0.4rem 0.5rem;
+}
+
+.form-ticket.short .row {
+  flex-wrap: nowrap;
+}
+
+.form-ticket.short .button {
+  padding-inline: 0.75rem;
+}
+
+@media (min-width: 600px) {
+  .form-ticket.short .button {
+    padding-inline: 18px;
+  }
 }
 
 /* Полоса шагов спора (#173, макет — экран «Суд»): отрезки с чертой сверху; пройденные — черта цвета «да»,

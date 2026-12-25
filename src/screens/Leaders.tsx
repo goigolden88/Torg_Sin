@@ -17,15 +17,17 @@ export function Leaders({ room, members, from }: { room: SavedRoom; members: rea
         return (
           <li key={m.memberId} className={'lead-row' + (m.memberId === room.memberId ? ' mine' : '')}>
             <span className="lead-rank hint">{i + 1}</span>
-            <span className="lead-name">
-              <a className="member-link" href={memberHref(room.id, m.memberId, from)}>
-                {nameOf(room, m.memberId)}
-              </a>
-              {m.memberId === room.memberId && <span className="pill">вы</span>}
-            </span>
-            <span className="lead-total">
-              <strong className={n.tone}>{n.sum}</strong>
-              {n.basis && <span className="hint"> {n.basis}</span>}
+            <span className="lead-body">
+              <span className="lead-name">
+                <a className="member-link" href={memberHref(room.id, m.memberId, from)}>
+                  {nameOf(room, m.memberId)}
+                </a>
+                {m.memberId === room.memberId && <span className="pill">вы</span>}
+              </span>
+              <span className="lead-total">
+                <strong className={n.tone}>{n.sum}</strong>
+                {n.basis && <span className="hint"> {n.basis}</span>}
+              </span>
             </span>
           </li>
         )

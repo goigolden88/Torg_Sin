@@ -214,10 +214,37 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.shot('112a-pozvat-v-chat')
 
     // «Перевёл» — окно с суммой из подсказки; частями — 100 ₽; двойное нажатие — один перевод
+    // Лишний ноль (Р-66, #234): словами, на сколько больше и чей станет долг, кнопка — «Да, всё равно»; ровно и
+    // меньше — окно прежнее
+    const over = async (sum: string, more: string | null, usual: string, whose: string, where: string) => {
+      await host.fill('Сумма', sum)
+      if (more) await host.waitIn('.modal .warn', `Это на ${more} больше, чем по подсказке. Долг станет обратным: ${whose}. Проверьте, нет ли лишнего нуля.`)
+      else await sleep(200)
+      const seen = await host.eval<{ button: string; warn: boolean }>(`({ button: document.querySelector('.modal .button').innerText.trim(), warn: !!document.querySelector('.modal .warn') })`)
+      if (seen.button !== (more ? 'Да, всё равно' : usual) || seen.warn !== !!more) throw new Error(`${where}, ${sum} на ${size.width} px: ${JSON.stringify(seen)}`)
+    }
+    const overShot = async (where: string, shot: string) => {
+      const measure = async (at: string) => {
+        await noScroll(at)
+        await tall(at)
+        const bad = await host.eval<string[]>(fits('.modal, .modal p, .modal .button, .modal .input', '.modal .row'))
+        if (bad.length > 0) throw new Error(`${at}:\n${bad.join('\n')}`)
+      }
+      await measure(`${where} на ${size.width} px`)
+      await host.shot(shot)
+      if (size.width >= 600) return
+      await host.resize({ name: '320', width: 320, height: 568 })
+      await measure(`${where} на 320 px`)
+      await host.shot(shot)
+      await host.resize(size)
+    }
     await host.press('Перевёл')
     await host.waitIn('.modal', 'Вы перевели 300 ₽?')
     await host.waitIn('.modal', 'Кому: Боря')
-    await host.fill('Сумма', '100')
+    await over('200000', '199 700 ₽', 'Да, перевёл', 'должны будут уже вам', 'Окно «Перевёл»')
+    await overShot('Окно «Перевёл» с лишним нулём', '113b-perevyol-lishniy-nol')
+    await over('300', null, 'Да, перевёл', '', 'Окно «Перевёл»')
+    await over('100', null, 'Да, перевёл', '', 'Окно «Перевёл»')
     await host.waitIn('.modal', 'Вы перевели 100 ₽?')
     await tall('Окно «Перевёл»')
     await host.shot('113-okno-perevyol')
@@ -244,6 +271,15 @@ export async function settle(cdp: Cdp, size: Size, startServer: ServerModule['st
     await tall('Окно смены режима')
     await host.shot('114-okno-smena-rezhima')
     await escape()
+    // «Получил» до её отметки — то же о переплате, долг станет вашим
+    await host.waitCount('.modal', 0)
+    await host.press('Получил')
+    await host.waitIn('.modal', 'Вы получили 600 ₽?')
+    await over('6000', '5 400 ₽', 'Да, получил', 'должны будете уже вы', 'Окно «Получил»')
+    await overShot('Окно «Получил» с лишним нулём', '113c-poluchil-lishniy-nol')
+    await over('600', null, 'Да, получил', '', 'Окно «Получил»')
+    await escape()
+    await host.waitCount('.modal', 0)
     await veraSends(fewest)
     await host.waitIn(MAIN, 'ждёт подтверждения')
     for (const text of ['Вера → вам', '200 ₽', 'Режим меняется, когда все в расчёте']) await host.waitIn('.settle-who', text)

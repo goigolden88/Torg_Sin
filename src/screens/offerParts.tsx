@@ -491,7 +491,14 @@ export function unitsText(units: number, code: CurrencyCode): string {
   return s.slice(0, -digits) + (frac ? ',' + frac : '')
 }
 
-// Под формой торга по ходу ввода (Р-37): «Вы ставите 300 ₽ на „сбудется“; соперник — не меньше 1 000 ₽
+// Прижатая снизу строка формы торга (#234): «Вы 300 ₽ · соперник от 1 000 ₽»; полностью — auctionSummary в форме
+export function auctionLine(x: { amount: number | null; start: number | null; currency: string }): string {
+  if (x.amount === null) return 'Введите свою сумму'
+  if (x.start === null) return 'Введите старт торга'
+  return `Вы ${money(x.amount, x.currency)} · соперник от ${money(x.start, x.currency)}`
+}
+
+// Правила торга в форме под стартом и шагом, по ходу ввода (Р-37): «Вы ставите 300 ₽ на „сбудется“; соперник — не меньше 1 000 ₽
 // на „не сбудется“ (старт, кэф 1 к 3,3), каждое следующее встречное — больше лучшего хотя бы на 100 ₽.
 // Кто даст больше всех к концу торга — тот соперник». Чего не хватает — что ввести
 export function auctionSummary(x: { side: 'yes' | 'no'; amount: number | null; start: number | null; step: number | null; currency: string }): string {

@@ -7,7 +7,8 @@ import { api, Device, fits, PASSWORD, pickPoint, SITE, sleep, type Cdp, type Ser
 // ещё и на 320 px: семь подписей (три первых, три последних и своя), одна серая линия, одна своя; подписи не
 // наезжают, не выходят за рисунок и за край окна, имя и сумма — как в «Итогах»; подсказка точки — целиком.
 // Длинное имя в «Итогах» и в том же списке «Расчёта» — внутри строки и не на сумме; «Расчёт» — без прокрутки
-// вбок на всех ширинах (на телефоне — ещё 360 и 320 px)
+// вбок на всех ширинах (на телефоне — ещё 360 и 320 px). Вторая комната, «Сборы» (#234), — короткие имена и длинное
+// основание «по 1 пари, 1 лоту и 1 выбору»: имя и сумма — одной строкой в «Итогах» и «Расчёте»
 const LONG = 'АлександрийКонстантинопольский' // 30 знаков — MAX_MEMBER_NAME (src/rules/room.ts), длиннее сервер не примет
 const NAMES = ['Аня', 'Боря', 'Вера', LONG, 'Гена', 'Даша', 'Егор', 'Женя']
 
@@ -158,11 +159,13 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
           const name = row.querySelector('.lead-name')
           const range = document.createRange()
           range.selectNodeContents(name)
-          const right = Math.max(...[...range.getClientRects()].map((r) => r.right))
+          const text = [...range.getClientRects()]
           const box = row.getBoundingClientRect()
           const total = row.querySelector('.lead-total').getBoundingClientRect()
           const at = ' «' + name.innerText.replace(/\\s+/g, ' ').trim() + '»'
-          if (right > total.left + 0.5) bad.push('имя на сумме:' + at)
+          // Рядом не встали — итог под именем (#234): налезание — только если пересеклись и по высоте
+          if (text.some((r) => r.right > total.left + 0.5 && r.bottom > total.top + 0.5)) bad.push('имя на сумме:' + at)
+          if (text.some((r) => r.right > box.right + 0.5)) bad.push('имя за краем строки:' + at)
           if (total.right > box.right + 0.5 || box.right > innerWidth + 0.5) bad.push('строка за краем:' + at)
         }
         return bad
@@ -194,6 +197,93 @@ export async function historyMany(cdp: Cdp, size: Size, startServer: ServerModul
       for (const narrow of [{ name: '360', width: 360, height: 780 }, { name: '320', width: 320, height: 700 }]) {
         await host.resize(narrow)
         bad.push(...(await checkSettle(narrow.width)))
+      }
+      await host.resize(size)
+    }
+
+    // Вторая комната (#234): у каждого основание «по 1 пари, 1 лоту и 1 выбору» и имя до 10 букв. Пари — отметками
+    // обеих сторон, лот — «Передал» и «Получил», выбор — получатель Аня, все вложили в «Ладогу»
+    const MINUTE = 60 * 1000
+    const market = await api<{ roomId: string; invite: string; key: string; memberId: string }>(server, '/rooms', '', { password: PASSWORD, name: 'Сборы', currency: 'RUB', hostName: 'Аня' })
+    const base = `/rooms/${market.roomId}`
+    const join = async (name: string) => {
+      const j = await api<{ memberId: string; key: string }>(server, `${base}/join`, '', { invite: market.invite, name })
+      await api(server, `${base}/admit`, market.key, { request: j.memberId })
+      return j
+    }
+    const sasha = await join('Александра')
+    const kostya = await join('Константин')
+    const vera = await join('Вера')
+    const closesAt = Date.now() + shift + 11 * MINUTE
+    const lots: { id: string; seller: string; buyer: string }[] = []
+    const deals: [{ key: string }, { key: string; memberId: string }, string, number, string, number][] = [
+      [market, sasha, 'Соберёмся до полудня', 300000, 'Байдарка', 15000000],
+      [kostya, vera, 'Все придут вовремя', 200000, 'Насос для лодки', 1000000],
+    ]
+    for (const [winner, loser, condition, amount, title, price] of deals) {
+      const { offer } = await api<{ offer: { id: string } }>(server, `${base}/offers`, winner.key, { condition, check: 'Смотрим на часы', amount, odds: { a: 1, b: 1 }, to: loser.memberId, noGuarantor: true, closesAt, expectedAt: closesAt + HOUR })
+      await api(server, `${base}/offers/${offer.id}/accept`, loser.key, {})
+      for (const key of [winner.key, loser.key]) await api(server, `${base}/offers/${offer.id}/mark`, key, { winner: 'author' })
+      const { lot } = await api<{ lot: { id: string } }>(server, `${base}/lots`, winner.key, { title, start: price, closesAt })
+      await api(server, `${base}/lots/${lot.id}/bid`, loser.key, { amount: price })
+      lots.push({ id: lot.id, seller: winner.key, buyer: loser.key })
+    }
+    const { choice } = await api<{ choice: { id: string } }>(server, `${base}/choices`, market.key, { question: 'Куда едем?', options: ['Ладога', 'Дача'], recipient: market.memberId, optionsUntil: closesAt, closesAt: closesAt + 11 * MINUTE })
+    shift += 12 * MINUTE
+    for (const { id, seller, buyer } of lots) {
+      await api(server, `${base}/lots/${id}/handed`, seller, {})
+      await api(server, `${base}/lots/${id}/received`, buyer, {})
+    }
+    for (const [key, amount] of [[sasha.key, 800000], [kostya.key, 700000], [vera.key, 500000]] as const) await api(server, `${base}/choices/${choice.id}/stake`, key, { option: '1', amount })
+    shift += 12 * MINUTE
+
+    const { token: marketToken } = await api<{ token: string }>(server, `${base}/device`, market.key, {})
+    await host.goto(`${SITE}#/device/${market.roomId}/${marketToken}?server=${encodeURIComponent(server.url)}`)
+    await host.waitText('Открыть комнату здесь')
+    await host.press('Открыть комнату здесь')
+    await host.waitText('Участники')
+    // Имя и сумма — одной строкой, слова основания целые, части строки не налезают
+    const short = (list: string) =>
+      host.eval<string[]>(`(() => {
+        const bad = []
+        const lines = (node, start, end) => {
+          const range = document.createRange()
+          range.setStart(node, start)
+          range.setEnd(node, end)
+          return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+        }
+        const rows = [...document.querySelectorAll(${JSON.stringify(list)} + ' .lead-row')]
+        if (rows.length !== 4) bad.push('строк — ' + rows.length + ', а нужно 4')
+        for (const row of rows) {
+          const at = ' «' + row.innerText.replace(/\\s+/g, ' ').trim() + '»'
+          if (!at.includes('по 1 пари, 1 лоту и 1 выбору')) bad.push('основание не то:' + at)
+          const name = row.querySelector('.member-link').firstChild
+          if (lines(name, 0, name.length) !== 1) bad.push('имя не одной строкой:' + at)
+          const sum = row.querySelector('.lead-total strong').firstChild
+          if (lines(sum, 0, sum.length) !== 1) bad.push('сумма не одной строкой:' + at)
+          const walk = document.createTreeWalker(row.querySelector('.lead-total .hint'), NodeFilter.SHOW_TEXT)
+          for (let node = walk.nextNode(); node; node = walk.nextNode())
+            for (const m of node.data.matchAll(/[^\\s]+/g)) if (lines(node, m.index, m.index + m[0].length) > 1) bad.push('слово разорвано, ' + m[0] + ':' + at)
+          const [a, b] = ['.lead-name', '.lead-total'].map((s) => row.querySelector(s).getBoundingClientRect())
+          if (a.right > b.left + 0.5 && a.bottom > b.top + 0.5) bad.push('имя на сумме:' + at)
+        }
+        const scroll = document.documentElement.scrollWidth - document.documentElement.clientWidth
+        if (scroll > 0) bad.push('прокрутка вбок ' + scroll + ' px')
+        return bad
+      })()`)
+    const screens = [
+      ['history', '.history-totals', '122k-itogi-dlinnoe-osnovanie'],
+      ['settle', '.settle-all', '122l-raschet-dlinnoe-osnovanie'],
+    ]
+    for (const [screen, list, shot] of screens) {
+      await host.goto(`${SITE}#/room/${market.roomId}/${screen}`)
+      await host.waitIn(`${list} .lead-row`, '+173 000 ₽')
+      await host.eval('document.fonts.ready.then(() => true)')
+      for (const at of size.width < 600 ? [size, { name: '360', width: 360, height: 640 }, { name: '320', width: 320, height: 568 }] : [size]) {
+        await host.resize(at)
+        const found = [...(await short(list)), ...(await host.eval<string[]>(fits(`${list} .lead-row, ${list} .lead-name, ${list} .lead-total`, list)))]
+        bad.push(...found.map((b) => `Длинное основание, ${screen}, на ${at.width} px: ${b}`))
+        await host.shot(shot)
       }
       await host.resize(size)
     }

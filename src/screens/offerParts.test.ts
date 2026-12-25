@@ -5,6 +5,7 @@ import {
   amountsOddsLabel,
   auctionOpenText,
   auctionResultText,
+  auctionLine,
   auctionSummary,
   bidAskText,
   bidIsLarge,
@@ -303,6 +304,12 @@ describe('форма торга', () => {
     )
     expect(auctionSummary({ side: 'yes', amount: null, start: 100000, step: 10000, currency: 'RUB' })).toBe('Введите свою сумму — здесь появится, сколько ставит каждый.')
     expect(auctionSummary({ side: 'no', amount: 30000, start: null, step: null, currency: 'RUB' })).toBe('Введите старт — наименьшую сумму соперника.')
+  })
+
+  it('прижатая строка: суммы коротко; чего не хватает', () => {
+    expect(plain(auctionLine({ amount: 30000, start: 100000, currency: 'RUB' }))).toBe('Вы 300 ₽ · соперник от 1 000 ₽')
+    expect(auctionLine({ amount: null, start: 100000, currency: 'RUB' })).toBe('Введите свою сумму')
+    expect(auctionLine({ amount: 30000, start: null, currency: 'RUB' })).toBe('Введите старт торга')
   })
 })
 
