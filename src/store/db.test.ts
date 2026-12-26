@@ -1,5 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SERVER } from '../rules/address'
+import { restoreFormerServers, setFormerServers } from '../rules/testing'
 import type { ChoiceView, EventView, LotView, OfferView, RoomStateResponse, SettlementView } from '../rules/protocol'
 import {
   createStore,
@@ -48,7 +50,7 @@ function offer(id: string): OfferView {
 function room(id: string, savedAt: number, extra: Partial<SavedRoom> = {}): SavedRoom {
   return {
     id,
-    server: 'https://torg-sin.goigolden88.workers.dev',
+    server: DEFAULT_SERVER,
     memberId: 'M' + id,
     key: 'ключ-' + id,
     invite: 'приглашение-' + id,
@@ -62,6 +64,40 @@ function room(id: string, savedAt: number, extra: Partial<SavedRoom> = {}): Save
     ...extra,
   }
 }
+
+describe('сервер переехал (Р-68)', () => {
+  const OLD = 'https://staryy.example.com'
+  const state: RoomStateResponse = {
+    v: 13,
+    room: { id: 'A', name: 'Комната A', currency: 'RUB', hostId: 'MA', createdAt: 1 },
+    members: [{ id: 'MA', name: 'Аня' }],
+    me: 'MA',
+    events: [],
+    now: 5,
+  }
+  afterEach(restoreFormerServers)
+
+  it('первый ответ записывает нынешний адрес; ключ, номер участника и ссылка — прежние', async () => {
+    setFormerServers(OLD)
+    const store = createStore(new IDBFactory())
+    const old = room('A', 1, { server: OLD })
+    await store.saveRoom(old)
+    await store.saveRoom(withState(old, state, 5))
+    // Старая версия сайта во второй вкладке записала прежний адрес поверх — комната та же, следующий ответ его сменит
+    await store.saveRoom(old)
+    const again = (await store.getRoom('A'))!
+    await store.saveRoom(withState(again, state, 6))
+    expect(await store.listRooms()).toHaveLength(1)
+    expect(await store.getRoom('A')).toMatchObject({ server: DEFAULT_SERVER, key: 'ключ-A', memberId: 'MA', invite: 'приглашение-A', syncedAt: 6 })
+  })
+
+  it('свой и запасной адрес ответ не меняет', () => {
+    setFormerServers(OLD)
+    for (const server of [DEFAULT_SERVER, 'https://zapasnoy.example.com', 'http://localhost:8787']) {
+      expect(withState(room('A', 1, { server }), state, 5).server).toBe(server)
+    }
+  })
+})
 
 describe('хранилище на устройстве', () => {
   it('пустое — комнат нет', async () => {

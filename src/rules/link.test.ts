@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SERVER } from './address'
 import { deviceLink, inviteLink, parseDeviceLink, parseInviteLink, parsePastedLink } from './link'
+import { restoreFormerServers, setFormerServers } from './testing'
 
 const SITE = 'https://goigolden88.github.io/Torg_Sin/'
 const ROOM = '01JBXK7Z9M3Q4R5S6T7V8W9XYZ'
@@ -66,6 +67,34 @@ describe('parseDeviceLink', () => {
     expect(parseDeviceLink(`${SITE}#/device/${ROOM}`)).toBeNull()
     expect(parseDeviceLink(`${SITE}#/device/${ROOM}/токен`)).toBeNull()
     expect(parseDeviceLink(`${SITE}#/device/${ROOM}/${TOKEN}?server=ftp%3A%2F%2Fx.ru`)).toBeNull()
+  })
+})
+
+describe('сервер переехал (Р-68)', () => {
+  const OLD = 'https://staryy.example.com'
+  const SPARE = 'https://zapasnoy.example.com'
+  const query = (server: string) => '?server=' + encodeURIComponent(server)
+  afterEach(restoreFormerServers)
+
+  it('ссылка из комнаты с прежним адресом — без него: и приглашение, и для другого устройства', () => {
+    setFormerServers(OLD)
+    for (const server of [OLD, OLD + '/']) {
+      expect(inviteLink(SITE, { roomId: ROOM, invite: TOKEN, server })).toBe(`${SITE}#/join/${ROOM}/${TOKEN}`)
+      expect(deviceLink(SITE, { roomId: ROOM, token: TOKEN, server })).toBe(`${SITE}#/device/${ROOM}/${TOKEN}`)
+    }
+  })
+  it('старая ссылка — без адреса и с прежним адресом — ведёт на нынешний сервер', () => {
+    setFormerServers(OLD)
+    for (const tail of ['', query(OLD), query(OLD + '/')]) {
+      expect(parseInviteLink(`${SITE}#/join/${ROOM}/${TOKEN}${tail}`)).toEqual({ roomId: ROOM, invite: TOKEN, server: DEFAULT_SERVER })
+      expect(parseDeviceLink(`${SITE}#/device/${ROOM}/${TOKEN}${tail}`)).toEqual({ roomId: ROOM, token: TOKEN, server: DEFAULT_SERVER })
+      expect(parsePastedLink(`${SITE}#/join/${ROOM}/${TOKEN}${tail}`)?.hash).toBe(`#/join/${ROOM}/${TOKEN}`)
+    }
+  })
+  it('запасной сервер в ссылке — остаётся', () => {
+    setFormerServers(OLD)
+    expect(inviteLink(SITE, { roomId: ROOM, invite: TOKEN, server: SPARE })).toBe(`${SITE}#/join/${ROOM}/${TOKEN}${query(SPARE)}`)
+    expect(parseDeviceLink(`${SITE}#/device/${ROOM}/${TOKEN}${query(SPARE)}`)?.server).toBe(SPARE)
   })
 })
 

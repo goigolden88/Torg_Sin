@@ -39,7 +39,7 @@ export function useSavedRooms(reloadKey: string): SavedRooms {
           if (!live) return
           setRooms(list)
           setStoreError('')
-          refreshStale(list, upsert)
+          void refreshStale(list, upsert)
         },
         () => {
           if (!live) return
@@ -57,12 +57,13 @@ export function useSavedRooms(reloadKey: string): SavedRooms {
 
 const STALE = 5 * 60 * 1000
 
-// Не вышло (нет связи, нет доступа) — остаётся копия
-function refreshStale(rooms: readonly SavedRoom[], onUpdate: (room: SavedRoom) => void): void {
+// Не вышло (нет связи, нет доступа) — остаётся копия. Готово, когда ответили все
+export async function refreshStale(rooms: readonly SavedRoom[], onUpdate: (room: SavedRoom) => void): Promise<void> {
   const now = Date.now()
-  for (const room of rooms) {
-    if (room.syncedAt !== null && now - room.syncedAt <= STALE) continue
-    void fetchRoom(room.server, room.id, room.key).then(async (res) => {
+  const stale = rooms.filter((room) => room.syncedAt === null || now - room.syncedAt > STALE)
+  await Promise.all(
+    stale.map(async (room) => {
+      const res = await fetchRoom(room.server, room.id, room.key)
       if (!res.ok) return
       // Пока шёл запрос, комнату могли открыть — ответ ложится поверх записи на устройстве, как у опроса
       const saved = (await store().getRoom(room.id).catch(() => undefined)) ?? room
@@ -71,6 +72,6 @@ function refreshStale(rooms: readonly SavedRoom[], onUpdate: (room: SavedRoom) =
       await store()
         .saveRoom(next)
         .catch(() => undefined)
-    })
-  }
+    }),
+  )
 }
