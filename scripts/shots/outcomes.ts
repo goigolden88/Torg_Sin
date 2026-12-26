@@ -100,6 +100,7 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     await vera.fill('Причина возражения', 'Взвешивали вместе с садком')
     await vera.press('Возразить')
     await vera.waitText('Возразить против „Да“?')
+    await vera.waitIn('.modal', 'Возражение не отозвать; исход решит ведущий.')
     await confirmTwice(vera, 'Возражение: Вера (вы), Взвешивали вместе с садком')
     await vera.shot('26-vozrazhenie')
     await borya.waitText('Возражение: Вера, Взвешивали вместе с садком')
@@ -331,6 +332,26 @@ export async function outcomes(cdp: Cdp, size: Size, startServer: ServerModule['
     await borya.waitText('Согласны 2 из 3 ставивших: Аня, Боря (вы)')
     if (await borya.eval<boolean>(`document.body.innerText.includes('Что-то пошло не так')`)) throw new Error('Старая копия события уронила экран')
     await borya.shot('41-staraya-kopiya-sobytiya')
+
+    // «Палатка»: ставили все, и ведущая тоже (#242) — окно возражения не обещает голосования, а говорит, как
+    // будет; возразила — так и есть. Телефон — ещё и 320 и 360 px
+    await vera.goto(tent.href)
+    await vera.waitText('согласны или возразите?')
+    await vera.press('Возразить')
+    await vera.fill('Причина возражения', 'Колышки забивали уже после десяти минут')
+    await vera.press('Возразить')
+    const modal = await vera.waitIn('.modal', 'Голосовать и судить некому: все ставили или предмет спора. Ведущий сможет отменить событие с причиной.')
+    if (modal.includes('исход решит')) throw new Error('Голосовать некому, а окно обещает решение:\n' + modal)
+    for (const width of size.width < 600 ? [320, 360, size.width] : [size.width]) {
+      await vera.resize({ ...size, name: String(width), width })
+      await noScroll(vera, 'Окно возражения', width)
+      const bad = await vera.eval<string[]>(fits('.modal, .modal p, .modal .button', '.modal .row'))
+      if (bad.length > 0) throw new Error(`Окно возражения на ${width} px: ${bad.join('; ')}`)
+    }
+    await vera.resize(size)
+    await vera.shot('42-vozrazit-golosovat-nekomu')
+    await confirmTwice(vera, 'Голосовать некому: все ставили или предмет спора.')
+    await vera.waitText('Судить некому')
   } finally {
     await server.close()
   }

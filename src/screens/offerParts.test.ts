@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { BiddingView, OfferView } from '../rules/protocol'
+import type { BiddingView, CourtVerdict, OfferOutcomeView, OfferView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import {
   amountsOddsLabel,
@@ -23,6 +23,7 @@ import {
   repeatAuctionTimes,
   repeatForm,
   repeatHref,
+  repeatRounding,
   repeatTimes,
   stakesLine,
   stakesOf,
@@ -197,6 +198,87 @@ describe('стороны пари крупно', () => {
   it('на обещание — без сумм и «выиграете»', () => {
     const v = offerSidesOf(room('B'), simple({ promise: { author: 'везу шашлык', taker: 'мою машину' } }), T0, false)
     expect([v.rows[0].sum, v.rows[1].sum, v.win]).toEqual([null, null, null])
+  })
+})
+
+describe('«выиграете» — только пока выиграть ещё можно', () => {
+  const DAY = 24 * HOUR
+  const DONE = END + 2 * HOUR // исход утверждён
+  const win = (o: OfferView, now: number, me = 'B', taker = false) => plain(offerSidesOf(room(me), o, now, taker).win)
+  // Принятое Верой пари с ходом исхода с сервера
+  const accepted = (outcome: Partial<OfferOutcomeView> = {}) =>
+    simple({
+      status: 'accepted',
+      accepted: { by: 'V', at: T0 + MINUTE },
+      outcome: {
+        phase: 'marking',
+        marks: { author: null, taker: null },
+        guarantorId: 'A',
+        turnAt: END + HOUR + 3 * DAY,
+        guarantorUntil: END + HOUR + 6 * DAY,
+        needSince: null,
+        nominations: {},
+        approved: null,
+        finalAt: null,
+        ...outcome,
+      },
+    })
+  const approved = (how: 'agreement' | 'guarantor' | 'court', extra: Partial<OfferOutcomeView> = {}) =>
+    accepted({ guarantorUntil: null, approved: { winner: 'author', at: DONE, how, by: how === 'guarantor' ? 'A' : null }, ...extra })
+  // Суд по апелляции Веры: голоса мест
+  const court = (verdict: CourtVerdict | null): Partial<OfferOutcomeView> => ({
+    appeal: { id: 'AP', at: DONE + HOUR, by: 'V', reason: 'Не так', joined: [] },
+    court: {
+      hostId: 'A',
+      seed: '5eed',
+      drawnAt: DONE + HOUR,
+      candidates: ['G'],
+      seats: [{ member: 'G', since: DONE + HOUR, until: DONE + HOUR + 3 * DAY, replaced: null, vote: verdict && { id: 'v1', at: DONE + 2 * HOUR, by: 'G', ...verdict } }],
+      decision: null,
+    },
+  })
+
+  it('открыто — есть, до последнего мига приёма; истекло — нет, и между опросами; стороны и суммы остаются', () => {
+    expect(win(simple(), END - 1)).toBe('выиграете — +100 ₽')
+    expect(win(simple(), END)).toBeNull()
+    expect(offerSidesOf(room('B'), simple({ status: 'expired' }), END, false).rows.map((r) => plain(r.sum))).toEqual(['300 ₽', '100 ₽'])
+  })
+
+  it('отозвано, заменено встречным — нет', () => {
+    expect(win(simple({ status: 'withdrawn', withdrawnAt: T0 + 1 }), T0 + 2)).toBeNull()
+    expect(win(simple({ status: 'countered', closedBy: { offer: 'O3', at: T0 + 1 } }), T0 + 2)).toBeNull()
+  })
+
+  it('торг: идёт — есть; кончился со встречным — соперник принят, есть; без победителя — нет', () => {
+    const bids = { bids: [bid('b1', 'V', 400000)] }
+    expect(win(auction(), T0)).toBe('выиграете — +1 000 ₽')
+    expect(win(auction(bids), END)).toBe('выиграете — +4 000 ₽')
+    expect(win(auction(bids), END, 'V')).toBe('выиграете — +300 ₽')
+    expect(win(auction(), END)).toBeNull()
+  })
+
+  it('принято, исход не утверждён — есть обеим сторонам: отметки, гарант, «ждёт суда»', () => {
+    expect(win(accepted(), END + HOUR)).toBe('выиграете — +100 ₽')
+    expect(win(accepted(), END + HOUR, 'V')).toBe('выиграете — +300 ₽')
+    const split = { marks: { author: 'author', taker: 'taker' }, turnAt: DONE, guarantorUntil: DONE + 3 * DAY } as const
+    expect(win(accepted({ ...split, phase: 'guarantor' }), DONE)).toBe('выиграете — +100 ₽')
+    const waits = { ...court(null), appeal: null }
+    expect(win(accepted({ ...split, ...waits, phase: 'court', needSince: DONE }), DONE + 2 * HOUR)).toBe('выиграете — +100 ₽')
+  })
+
+  it('исход утверждён — нет ни выигравшему, ни проигравшему: согласием, гарантом, судом, и пока апелляция в суде', () => {
+    for (const me of ['B', 'V']) {
+      expect(win(approved('agreement', { phase: 'final', finalAt: DONE }), DONE, me)).toBeNull()
+      expect(win(approved('guarantor', { phase: 'approved', finalAt: DONE + 7 * DAY }), DONE, me)).toBeNull()
+      expect(win(approved('guarantor', { phase: 'approved', ...court(null) }), DONE + 2 * HOUR, me)).toBeNull()
+      expect(win(approved('court', { phase: 'final', ...court({ verdict: 'change', winner: 'author' }) }), DONE + 3 * HOUR, me)).toBeNull()
+    }
+  })
+
+  it('суд отменил пари — нет: по апелляции и по «ждёт суда»', () => {
+    expect(win(approved('guarantor', { phase: 'cancelled', ...court({ verdict: 'cancel' }) }), DONE + 3 * HOUR)).toBeNull()
+    const waits = { ...court({ verdict: 'cancel' }), appeal: null }
+    expect(win(accepted({ ...waits, phase: 'cancelled', turnAt: DONE, needSince: DONE }), DONE + 3 * HOUR)).toBeNull()
   })
 })
 
@@ -392,6 +474,47 @@ describe('«Повторить» прошедшее пари (Р-58)', () => {
   it('принявший: сторона обратная, своя сумма, кэф 2 к 1 → 1 к 2, «Кому» — автор', () => {
     const o = taken({ odds: { a: 2, b: 1 }, takerAmount: 15000 })
     expect(repeatForm(room('V'), o, LATER)).toMatchObject({ side: 'no', odds: { a: 1, b: 2 }, amount: 15000, to: 'B' })
+  })
+
+  it('копейки в округлении: принявшему — подпись, что было; автору и третьему — нет, их кэф прежний', () => {
+    // 3 к 1: 1 000,55 против 333,51; обратно 333,51 × 3 = 1 000,53
+    const o = taken({ amount: 100055, takerAmount: 33351 })
+    const v = repeatForm(room('V'), o, LATER)
+    expect(v).toMatchObject({ amount: 33351, odds: { a: 1, b: 3 }, rivalWas: 100055 })
+    const note = 'В прошлый раз было 1 000,55 ₽ — копейки ушли в округление.'
+    expect(plain(repeatRounding(v, v.odds, 33351, 'RUB'))).toBe(note)
+    // Поменял сумму или кэф — подписи нет, вернул — снова есть
+    expect(repeatRounding(v, v.odds, 33352, 'RUB')).toBeNull()
+    expect(repeatRounding(v, { a: 1, b: 2 }, 33351, 'RUB')).toBeNull()
+    expect(repeatRounding(v, { a: 2, b: 3 }, 33351, 'RUB')).toBeNull()
+    expect(repeatRounding(v, { a: NaN, b: 3 }, 33351, 'RUB')).toBeNull()
+    expect(plain(repeatRounding(v, { a: 1, b: 3 }, 33351, 'RUB'))).toBe(note)
+    // Валюта без копеек
+    expect(plain(repeatRounding(v, v.odds, 33351, 'PTS'))).toBe('В прошлый раз было 100 055 очков — разница ушла в округление.')
+    for (const me of ['B', 'G']) {
+      const f = repeatForm(room(me), o, LATER)
+      expect(f).toMatchObject({ amount: 100055, odds: { a: 3, b: 1 }, rivalWas: 33351 })
+      expect(repeatRounding(f, f.odds, 100055, 'RUB')).toBeNull()
+    }
+  })
+
+  it('копейки в округлении: нецелое деление в обе стороны — 2 к 3; делится нацело — подписи нет', () => {
+    // 1,01 против 1,51 (151,5 вниз); обратно 151 × 2 / 3 = 100,67 → 1,00
+    const v = repeatForm(room('V'), taken({ odds: { a: 2, b: 3 }, amount: 101, takerAmount: 151 }), LATER)
+    expect(v).toMatchObject({ amount: 151, odds: { a: 3, b: 2 }, rivalWas: 101 })
+    expect(plain(repeatRounding(v, v.odds, 151, 'RUB'))).toBe('В прошлый раз было 1,01 ₽ — копейки ушли в округление.')
+    const even = repeatForm(room('V'), taken(), LATER)
+    expect(repeatRounding(even, even.odds, 10000, 'RUB')).toBeNull()
+    // 1 к 3: 333,51 против 1 000,53 — туда и обратно нацело
+    const back = repeatForm(room('V'), taken({ odds: { a: 1, b: 3 }, amount: 33351, takerAmount: 100053 }), LATER)
+    expect(repeatRounding(back, back.odds, 100053, 'RUB')).toBeNull()
+  })
+
+  it('на обещание и у торга подписи о копейках нет', () => {
+    const p = repeatForm(room('V'), promised({ accepted: { by: 'V', at: T0 + MINUTE } }), LATER)
+    const a = repeatForm(room('V'), auction({ bids: [bid('b1', 'V', 400000)] }), LATER)
+    expect([p.rivalWas, a.rivalWas]).toEqual([null, null])
+    expect(repeatRounding(a, a.odds, 400000, 'RUB')).toBeNull()
   })
 
   it('третий участник: сторона, сумма и кэф автора, открытое', () => {

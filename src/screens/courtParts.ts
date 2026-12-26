@@ -1,10 +1,10 @@
 // Апелляция и суд на сайте (этап 4, Р-05, Р-24, Р-25): вид с сервера → состояние для правил appeal.ts,
 // чтобы кнопки решали те же проверки, что у сервера (checkAppeal, checkJoin, checkCourtVote,
-// checkReplace), на часах сервера; и «вы в суде» — член суда, который ещё не голосовал. Считают
-// правила, здесь — только перенос полей ответа. Без разметки: её — CourtBlock
+// checkReplace), на часах сервера; «вы в суде» — член суда, который ещё не голосовал; и кто решит исход
+// после возражения (objectionNote). Считают правила, здесь — только перенос полей ответа. Без разметки: её — CourtBlock
 import { appealBlock, courtVerdict, SAME_CHANGE, type CourtCase, type CourtRoom } from '../rules/appeal'
 import type { ChatNews } from '../rules/chat'
-import type { EventState } from '../rules/event'
+import { hostDecides, votersAmong, type EventState } from '../rules/event'
 import type { AppealView, CourtVerdict, CourtView, EventView, LotView, OfferView, TimesView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 
@@ -44,6 +44,32 @@ export function eventState(e: EventView, hostId: string): EventState {
     // Сроки события (Р-35), закреплённые при создании; сервер до темпа поля не шлёт — правила берут обычные
     ...(e.times && { times: e.times }),
   }
+}
+
+// Кто решит исход, если возразить сейчас, — для окна «Возразить против…»: ведущий (hostDecides — по ведущему
+// на миг создания события, Р-42), голосование или никто: ставили все или не ставил только предмет спора. До
+// возражения голосующих в ответе нет — считает правило votersAmong по участникам комнаты; возражение уже есть —
+// голосующие из ответа. Голосовать некому, а суд уже собран (впустили нового участника) — решит суд
+export function objectionWay(room: SavedRoom, e: EventView): 'host' | 'vote' | 'court' | 'nobody' {
+  const roles = { bets: e.bets, subjectId: e.subjectId, hostId: e.hostId ?? room.hostId }
+  if (hostDecides(roles)) return 'host'
+  const o = e.outcome
+  const voters = o && o.objections.length > 0 ? o.voters : votersAmong(roles, room.members.map((m) => m.id))
+  if (voters.length > 0) return 'vote'
+  return o?.court ? 'court' : 'nobody'
+}
+
+// Окно «Возразить против…» — строками: причина и что будет дальше (objectionWay)
+export function objectionNote(room: SavedRoom, e: EventView, reason: string): string[] {
+  const way = objectionWay(room, e)
+  if (way === 'nobody') {
+    return [
+      `Причина: ${reason}. Возражение не отозвать.`,
+      'Голосовать и судить некому: все ставили или предмет спора. Ведущий сможет отменить событие с причиной.',
+    ]
+  }
+  const who = way === 'host' ? 'ведущий' : way === 'court' ? 'суд' : 'голосование не ставивших'
+  return [`Причина: ${reason}. Возражение не отозвать; исход решит ${who}.`]
 }
 
 // Дело суда из ответа (appeal и court у исхода) → CourtCase для правил: зерно, кандидаты (порядок
