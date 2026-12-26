@@ -127,6 +127,7 @@ import {
   type CloseRequest,
   type CloseResponse,
 } from './rules/protocol'
+import { currentServer } from './rules/address'
 import { checkBackup, type Backup } from './rules/backup'
 
 export const OFFLINE = 'Нет связи с сервером'
@@ -154,8 +155,10 @@ async function call<T>(url: string, init: RequestInit, valid: (x: unknown) => x 
   return { ok: true, value: body }
 }
 
+// Все запросы по комнате и заявке строят адрес здесь: записан прежний адрес сайта — запрос (и ключ
+// телефона) идёт на нынешний, на прежний — ничего (Р-68)
 function roomUrl(server: string, roomId: string, action = ''): string {
-  return server + '/rooms/' + encodeURIComponent(roomId) + (action ? '/' + action : '')
+  return currentServer(server) + '/rooms/' + encodeURIComponent(roomId) + (action ? '/' + action : '')
 }
 
 // POST с телом JSON; key — ключ телефона (Authorization: Bearer), если действие по ключу

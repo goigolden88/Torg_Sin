@@ -2,6 +2,7 @@
 // другого устройства, смена ссылки, нет связи с сервером. У каждого «устройства» своё хранилище
 // (отдельный контекст браузера). Комнату ведущий создаёт на общем сервере снимков
 import { api, confirmBet, Device, LAPTOP, PASSWORD, pickPoint, pickSide, SITE, sleep, type Cdp, type RoomsServer, type ServerModule, type Size } from './common.ts'
+import { DEFAULT_SERVER } from '../../src/rules/address.ts'
 
 export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startServer: ServerModule['startServer']) {
   console.log(`Ширина ${size.width} px`)
@@ -62,7 +63,7 @@ export async function scenario(cdp: Cdp, size: Size, server: RoomsServer, startS
   // («Сервер» в «Настройках» свёрнут — #175)
   await friend.goto(SITE + '#/settings')
   await friend.press('Адрес и пароль компании')
-  await friend.waitText('Сейчас: https://torg-sin.goigolden88.workers.dev')
+  await friend.waitText('Сейчас: ' + DEFAULT_SERVER)
   await friend.shot('11-nastroyki-druga')
 
   // Ещё одна заявка — ведущий отклоняет

@@ -4,6 +4,7 @@
 // окна, строки и кнопки — не ниже 44 px, прокрутки вбок нет; на телефоне — и на 320 и 360 px
 import { Device, fits, SITE, type Cdp, type Size } from './common.ts'
 import { busy, withRooms } from './summary.ts'
+import { DEFAULT_SERVER } from '../../src/rules/address.ts'
 import { CHANGES } from '../../src/screens/newsText.ts'
 
 // Последняя запись «Что нового» — из списка, а не числом в тексте: следующая запись не роняет части
@@ -54,7 +55,7 @@ export async function settings(cdp: Cdp, size: Size) {
 
   // 2. «Адрес и пароль компании» раскрыты — прежние адрес, проверка связи и пароль
   await empty.press('Адрес и пароль компании')
-  await empty.waitText('Сейчас: https://torg-sin.goigolden88.workers.dev')
+  await empty.waitText('Сейчас: ' + DEFAULT_SERVER)
   await empty.waitText('Пароль компании')
   await empty.waitText('Проверить связь')
   await measure(empty, '«Настройки», сервер раскрыт', PARTS + ', .set-block .button', size)

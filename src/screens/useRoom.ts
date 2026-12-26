@@ -7,6 +7,7 @@ import { fetchRoom } from '../api'
 import type { RoomPace } from '../rules/pace'
 import { store, withState, type SavedRoom } from '../store/db'
 import { hostTimes, type HostTimes } from './memberParts'
+import { roomFailText } from './moveParts'
 import { statePace } from './paceParts'
 import { usePoll } from './usePoll'
 
@@ -23,8 +24,6 @@ const paces = new Map<string, RoomPace | null>()
 // Когда ведущий заходил и с какого мига ведение можно взять (Р-42) — так же: на комнату, только в памяти;
 // сервер без них или ответа ещё не было — null (ни «заходил», ни «Взять ведение»)
 const hosts = new Map<string, HostTimes | null>()
-
-export const OFFLINE_SHOWN = 'Нет связи с сервером — показано последнее известное'
 
 export function useRoom(room: SavedRoom, onUpdate: (room: SavedRoom) => void) {
   const [sync, setSync] = useState<Sync>({ state: 'busy' })
@@ -49,7 +48,7 @@ export function useRoom(room: SavedRoom, onUpdate: (room: SavedRoom) => void) {
     const r = latest.current
     const res = await fetchRoom(r.server, r.id, r.key)
     if (!res.ok) {
-      setSync({ state: 'fail', text: res.offline ? OFFLINE_SHOWN : res.error })
+      setSync({ state: 'fail', text: roomFailText(latest.current.server, res) })
       return
     }
     const next = { server: res.value.now, local: performance.now() }

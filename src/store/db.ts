@@ -1,6 +1,7 @@
 // Хранилище на устройстве — единственный модуль, который трогает IndexedDB (CLAUDE.md).
 // База «torgsin», версия схемы — DB_VERSION; каждая новая версия — шаг в upgrade, старые шаги
 // не меняются. Настройки устройства (адрес сервера, пароль компании) — не здесь, а в settings.ts
+import { currentServer } from '../rules/address'
 import {
   isChoiceView,
   isEventView,
@@ -24,7 +25,9 @@ const JOINS = 'joins' // с версии 2
 // Своя комната на этом устройстве: ключ телефона и последнее известное с сервера
 export type SavedRoom = {
   id: string // номер комнаты
-  server: string // адрес сервера комнаты: у комнаты свой, «Настройки» его не меняют
+  // Адрес сервера комнаты: у комнаты свой, «Настройки» его не меняют. Прежний адрес сайта значит нынешний
+  // (address.ts, Р-68) и сменяется им с первым ответом нового сервера (withState)
+  server: string
   memberId: string // мой номер участника
   key: string // ключ телефона: Authorization: Bearer <ключ>
   invite: string | null // токен приглашения; есть только у ведущего — создал комнату здесь или сменил ссылку
@@ -92,13 +95,14 @@ export function savedSettlement(room: SavedRoom): SettlementView | null {
 // Ответ сервера о комнате поверх записанного на устройстве (с событиями, пари и сводом); syncedAt —
 // сейчас. Сервер без пари (до этапа 3) — пари нет; без свода (до этапа 5) — свода нет, прежний не остаётся;
 // без лотов (до этапа 7) — лотов нет; без выборов — выборов нет; открыта (или сервер до Р-43) — поля
-// closedAt нет, прежнее не остаётся
+// closedAt нет, прежнее не остаётся. Ответил уже нынешний сервер — прежний адрес сайта в записи
+// сменяется нынешним (Р-68); свой и запасной — как были
 export function withState(room: SavedRoom, state: RoomStateResponse, now: number): SavedRoom {
   const { room: s, members, events, settlement } = state
   const offers = state.offers ?? []
   const lots = state.lots ?? []
   const choices = state.choices ?? []
-  const next: SavedRoom = { ...room, name: s.name, currency: s.currency, hostId: s.hostId, createdAt: s.createdAt, members, events, offers, lots, choices, settlement, syncedAt: now }
+  const next: SavedRoom = { ...room, server: currentServer(room.server), name: s.name, currency: s.currency, hostId: s.hostId, createdAt: s.createdAt, members, events, offers, lots, choices, settlement, syncedAt: now }
   if (s.closed) next.closedAt = s.closed.at
   else delete next.closedAt
   return next
