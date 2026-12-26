@@ -33,7 +33,7 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import type { SavedRoom } from '../store/db'
 import { CourtBlock } from './CourtBlock'
-import { courtCaseOf, courtRoomOf, eventState } from './courtParts'
+import { courtCaseOf, courtRoomOf, eventState, objectionNote } from './courtParts'
 import { Fold } from './Fold'
 import { money, nameOf } from './eventParts'
 import { spanText, viewTimes } from './paceParts'
@@ -182,7 +182,7 @@ export function EventOutcome({
       slot: event.id + '/object',
       form: formKey(room.id, event.id, 'object', reason),
       question: `Возразить против „${title(o.proposal.outcome)}“?`,
-      note: [`Причина: ${reason}. Возражение не отозвать; исход решит ${hostDecides(roles) ? 'ведущий' : 'голосование не ставивших'}.`],
+      note: objectionNote(room, event, reason),
       button: 'Возразить',
       busyLabel: 'Отправляю…',
       send: (requestId) => objectOutcome(room.server, room.id, room.key, event.id, { reason, requestId }),

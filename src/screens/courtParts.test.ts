@@ -1,9 +1,11 @@
-// Порядок голосов члена суда (#194): в порядке исходов спора, «оставить» — на месте утверждённого
+// Порядок голосов члена суда (#194): в порядке исходов спора, «оставить» — на месте утверждённого;
+// «Позвать в чат» в суде; кто решит исход после возражения
 import { describe, expect, it } from 'vitest'
 import { NO_KEEP, SAME_CHANGE } from '../rules/appeal'
 import type { ChatNews } from '../rules/chat'
-import type { CourtSeat, CourtVerdict, CourtView } from '../rules/protocol'
-import { courtCaseOf, courtVoteOrder, disputeNews } from './courtParts'
+import type { CourtSeat, CourtVerdict, CourtView, EventView, OutcomeView } from '../rules/protocol'
+import type { SavedRoom } from '../store/db'
+import { courtCaseOf, courtVoteOrder, disputeNews, objectionNote, objectionWay } from './courtParts'
 
 describe('disputeNews: какое сообщение у «Позвать в чат» (Р-64)', () => {
   const HOUR = 60 * 60 * 1000
@@ -43,6 +45,107 @@ describe('disputeNews: какое сообщение у «Позвать в ча
     expect(news(court(3), T0 + 2 * HOUR)).toBe(usual)
     expect(news(court(2), T0 + 72 * HOUR - 1).kind).toBe('court')
     expect(news(court(2), T0 + 72 * HOUR)).toBe(usual)
+  })
+})
+
+describe('окно «Возразить против…»: кто решит исход', () => {
+  const T0 = 1_000_000
+  const HOST = 'Возражение не отозвать; исход решит ведущий.'
+  const VOTE = 'Возражение не отозвать; исход решит голосование не ставивших.'
+  const NOBODY = [
+    'Причина: Не так. Возражение не отозвать.',
+    'Голосовать и судить некому: все ставили или предмет спора. Ведущий сможет отменить событие с причиной.',
+  ]
+  // Аня (A) — ведущая, Боря (B) и Вера (V)
+  const room = (extra: Partial<SavedRoom> = {}): SavedRoom => ({
+    id: 'R1',
+    server: 'https://example.test',
+    memberId: 'B',
+    key: 'k',
+    invite: null,
+    name: 'Регата',
+    currency: 'RUB',
+    hostId: 'A',
+    createdAt: 0,
+    members: [
+      { id: 'A', name: 'Аня' },
+      { id: 'B', name: 'Боря' },
+      { id: 'V', name: 'Вера' },
+    ],
+    savedAt: 0,
+    syncedAt: 0,
+    ...extra,
+  })
+  const outcome = (extra: Partial<OutcomeView> = {}): OutcomeView => ({
+    status: 'proposed',
+    proposal: { id: 'P1', at: T0, by: 'A', outcome: '1' },
+    objectionUntil: T0 + 1000,
+    objections: [],
+    agreements: [],
+    awaiting: ['B'],
+    decision: null,
+    voters: [],
+    votingUntil: null,
+    votes: [],
+    approved: null,
+    finalAt: null,
+    void: false,
+    payouts: [],
+    ...extra,
+  })
+  const event = (bettors: string[], extra: Partial<EventView> = {}): EventView => ({
+    id: 'E1',
+    at: 0,
+    authorId: 'A',
+    condition: 'Дойдём за день',
+    check: 'Трек',
+    outcomes: [
+      { id: '1', title: 'Да' },
+      { id: '2', title: 'Нет' },
+    ],
+    closesAt: 1,
+    expectedAt: 2,
+    subjectId: null,
+    subjectRule: false,
+    status: 'closed',
+    clarifications: [],
+    bets: bettors.map((m) => ({ id: 'b' + m, memberId: m, outcome: '1', amount: 100, at: 0 })),
+    cancelled: null,
+    refunds: [],
+    outcome: outcome(),
+    ...extra,
+  })
+  const objected = { objections: [{ id: 'O1', at: T0, by: 'V', reason: 'Рано' }] }
+
+  it('ставили все; не ставил только предмет спора — голосовать и судить некому', () => {
+    expect(objectionNote(room(), event(['A', 'B', 'V']), 'Не так')).toEqual(NOBODY)
+    expect(objectionNote(room(), event(['A', 'B'], { subjectId: 'V' }), 'Не так')).toEqual(NOBODY)
+    // Ведущая сама — предмет спора и не ставила
+    expect(objectionNote(room(), event(['B', 'V'], { subjectId: 'A' }), 'Не так')).toEqual(NOBODY)
+  })
+
+  it('есть один голосующий — голосование; единственный не ставивший вышел или «выбыл» — тоже: сервер его считает', () => {
+    expect(objectionNote(room(), event(['A', 'B']), 'Не так')).toEqual([`Причина: Не так. ${VOTE}`])
+    for (const mark of [{ left: true }, { dropped: true }]) {
+      const members = room().members.map((m) => (m.id === 'V' ? { ...m, ...mark } : m))
+      expect(objectionWay(room({ members }), event(['A', 'B']))).toBe('vote')
+    }
+  })
+
+  it('ведущая не ставила и не предмет — решает ведущий; ведение сменилось — по ведущему на миг создания (Р-42)', () => {
+    expect(objectionNote(room(), event(['B', 'V']), 'Не так')).toEqual([`Причина: Не так. ${HOST}`])
+    expect(objectionWay(room({ hostId: 'B' }), event(['B', 'V'], { hostId: 'A' }))).toBe('host')
+    expect(objectionWay(room({ hostId: 'V' }), event(['A', 'B'], { hostId: 'A' }))).toBe('vote')
+  })
+
+  it('возражение уже есть — голосующие из ответа, а не нынешние участники', () => {
+    const joined = room({ members: [...room().members, { id: 'G', name: 'Гена' }] })
+    const all = (extra: Partial<OutcomeView>) => event(['A', 'B', 'V'], { outcome: outcome({ ...objected, ...extra }) })
+    expect(objectionWay(joined, all({ status: 'court', voters: [] }))).toBe('nobody')
+    expect(objectionWay(joined, all({ status: 'voting', voters: ['G'] }))).toBe('vote')
+    // Гену впустили после возражения — суд из него уже собран
+    const court: CourtView = { hostId: 'A', seed: '5eed', drawnAt: T0, candidates: ['G'], seats: [], decision: null }
+    expect(objectionNote(joined, all({ status: 'court', voters: [], court }), 'Не так')).toEqual(['Причина: Не так. Возражение не отозвать; исход решит суд.'])
   })
 })
 

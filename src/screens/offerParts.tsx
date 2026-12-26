@@ -89,6 +89,7 @@ export type RepeatForm = {
   side: 'yes' | 'no'
   odds: { a: number; b: number }
   amount: number | null // на обещание — нет
+  rivalWas: number | null // сумма другой стороны в прошлом пари (repeatRounding); на обещание и у торга — нет
   auction: { start: number; step: number | null } | null // step null — обычные 10 % старта
   promise: { mine: string; theirs: string } | null
   to: string // '' — открытое
@@ -103,6 +104,7 @@ export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatFo
   const roles = roomRolesOf(room)
   const taker = offerAt(offerState(o), now).accepted?.by ?? null
   const flip = me !== o.authorId && me === taker
+  const stakes = stakesOf(o)
   const inPlay = (id: string | null): id is string => room.members.some((m) => m.id === id && inPlayMember(m))
 
   const side = flip ? (o.side === 'yes' ? 'no' : 'yes') : o.side
@@ -117,7 +119,8 @@ export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatFo
     check: o.check,
     side,
     odds: o.auction || o.promise ? { a: 1, b: 1 } : flip ? { a: o.odds.b, b: o.odds.a } : o.odds,
-    amount: o.promise ? null : flip ? (stakesOf(o)?.taker ?? null) : o.amount,
+    amount: o.promise ? null : flip ? (stakes?.taker ?? null) : o.amount,
+    rivalWas: o.auction || !stakes ? null : flip ? stakes.author : stakes.taker,
     auction: !o.auction ? null : flip ? { start: o.amount, step: null } : { start: o.auction.start, step: o.auction.step },
     promise: !o.promise ? null : flip ? { mine: o.promise.taker, theirs: o.promise.author } : { mine: o.promise.author, theirs: o.promise.taker },
     to: to ?? '',
@@ -126,6 +129,17 @@ export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatFo
     none: allowed && g === null,
     ...(o.auction ? repeatAuctionTimes(o, now) : repeatTimes(o, now)),
   }
+}
+
+// Подпись под суммами «Повторить» (Р-58): сумма другой стороны считается из моей по перевёрнутому кэфу, вниз
+// до целой единицы, и может разойтись с прошлым пари — «В прошлый раз было 1 000,55 ₽ — копейки ушли в
+// округление» (у валюты без копеек — «разница ушла…»). Совпала, сумму или кэф поменяли (odds и amount — из
+// полей), на обещание и у торга — null
+export function repeatRounding(f: RepeatForm, odds: { a: number; b: number }, amount: number, currency: string): string | null {
+  if (f.rivalWas === null || amount !== f.amount || odds.a !== f.odds.a || odds.b !== f.odds.b) return null
+  const s = offerStakes(odds, amount)
+  if (!s.ok || s.value.taker === f.rivalWas) return null
+  return `В прошлый раз было ${money(f.rivalWas, currency)} — ${currency === 'RUB' ? 'копейки ушли' : 'разница ушла'} в округление.`
 }
 
 // Окно подтверждения действия с пари: что спрашиваем, основание, кнопка и запрос
@@ -568,10 +582,19 @@ export function moreTermsLine(
 // Стороны пари крупно (#172): кто за какую сторону и сколько ставит; у соперника до приёма — кому
 // предложено («открытое — любой»), у торга — лучшее встречное или старт. win — «выиграете — +N»: своему
 // автору — сумма соперника, принявшему и тому, кто может принять, — сумма автора (taker: я — соперник или
-// могу им стать). На обещание (Р-44) сумм нет — только кто за что. Основание (кэф и банк) — строкой
+// могу им стать); выиграть уже нельзя (mayStillWin) — строки нет. На обещание (Р-44) сумм нет — только кто за что. Основание (кэф и банк) — строкой
 // stakesLine под сторонами
 export type SideRow = { label: string; sum: string | null; mine: boolean }
 export type OfferSidesView = { rows: [SideRow, SideRow]; win: string | null }
+
+// Можно ли ещё выиграть пари на now: открыто или принято, а исход не утверждён и пари не отменено судом.
+// Истекло, отозвано, закрыто встречным, торг не состоялся — нечего; утверждено — итог показан в «Исходе»
+function mayStillWin(room: SavedRoom, o: OfferView, now: number): boolean {
+  const status = offerStatus(offerState(o), now)
+  if (status !== 'accepted') return status === 'open'
+  const out = offerOutcomeOf(room, o, now)
+  return !out || (out.approved === null && out.phase !== 'cancelled')
+}
 
 export function offerSidesOf(room: SavedRoom, o: OfferView, now: number, taker: boolean): OfferSidesView {
   const s = stakesOf(o)
@@ -594,7 +617,7 @@ export function offerSidesOf(room: SavedRoom, o: OfferView, now: number, taker: 
       { label: `${who(room, o.authorId)} — за „${sideLabel(o.side)}“`, sum: s ? sum(s.author) : null, mine: mineAuthor },
       { label: takerLabel, sum: s ? sum(s.taker) : null, mine: mineTaker },
     ],
-    win: !s ? null : mineAuthor ? `выиграете — +${sum(s.taker)}` : mineTaker ? `выиграете — +${sum(s.author)}` : null,
+    win: !s || !mayStillWin(room, o, now) ? null : mineAuthor ? `выиграете — +${sum(s.taker)}` : mineTaker ? `выиграете — +${sum(s.author)}` : null,
   }
 }
 

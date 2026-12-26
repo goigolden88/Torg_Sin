@@ -1,4 +1,4 @@
-import { api, chatCall, confirmTwice, Device, oneChatCall, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, fits, oneChatCall, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Апелляция и суд (#63). Свой запасной сервер с подставными часами и выдуманным зерном жребия; комната
 // «Сплав»: Аня — ведущая, Боря, Вера, Гена, Дима, Женя, Зоя; на устройства — ссылкой для другого
@@ -8,7 +8,8 @@ import { api, chatCall, confirmTwice, Device, oneChatCall, PASSWORD, SITE, type 
 // сервера) и в комнате, голосует «изменить на „Нет“»; Аня досрочно заменяет второго; решение — новый
 // исход и выплаты. Пари: гарант Гена решил в пользу Бори, Вера подаёт апелляцию, суд отменяет пари.
 // «Позвать в чат» (Р-64) — одна на каждой вкладке: в суде зовёт судей, до и после — обычное сообщение.
-// Пари, истёкшее на открытом экране: «Отозвать» уходит само, остаётся «Повторить»
+// Пари, истёкшее на открытом экране: «Отозвать» уходит само, остаётся «Повторить». «Выиграете» нет у
+// утверждённого, отменённого судом и истёкшего; «Повторить» у соперника — подпись о копейках (#242)
 export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['startServer']) {
   console.log(`Апелляция и суд, ${size.width} px`)
   const HOUR = 60 * 60 * 1000
@@ -75,6 +76,11 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
         `[...document.querySelectorAll('.vote-row .button')].filter((b) => b.offsetParent !== null).map((b) => Math.round(b.getBoundingClientRect().height))`,
       )
       if (new Set(heights).size > 1) throw new Error(`${where} на ${size.width} px: кнопки голоса разной высоты — ${heights.join(', ')}`)
+    }
+    // Выиграть уже нельзя (#242): строки «выиграете» нет, суммы сторон (own — одна из них) остаются
+    const noWin = async (device: Device, where: string, own: string) => {
+      const sides = await device.waitIn('.offer-sides', own)
+      if (sides.includes('выиграете')) throw new Error(`${where} на ${size.width} px — осталось «выиграете»:\n${sides}`)
     }
     // Полоса шагов: текущий шаг (aria-current) и все шаги по порядку
     const step = async (device: Device, now: string, steps: string) => {
@@ -225,8 +231,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     const { offer } = await api<{ offer: { id: string } }>(server, `${rooms}/offers`, borya.key, {
       condition: 'На второй день ветер будет попутным',
       check: 'Прогноз и флажок на корме',
-      odds: { a: 1, b: 1 },
-      amount: 40000,
+      odds: { a: 3, b: 1 }, // 1 000,55 ₽ против 333,51 ₽ — для копеек в «Повторить» ниже
+      amount: 100055,
       to: vera.memberId,
       guarantor: person('Гена').memberId,
       closesAt: offerAt,
@@ -240,6 +246,8 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     const offerHref = `${SITE}#/room/${room.roomId}/offer/${offer.id}`
     await v.goto(offerHref)
     await v.waitText(', если до неё нет апелляции.')
+    // Исход утверждён (#242): Вера проиграла — «выиграете» нет, стороны и суммы на месте
+    await noWin(v, 'Утверждённое пари', '333,51 ₽')
     await v.press('Подать апелляцию')
     await v.fill('Причина апелляции', 'Ветер был боковой — видно на видео')
     await v.press('Подать апелляцию')
@@ -272,8 +280,30 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await v.waitText('Решение суда: отменить — вернуть ставки')
     if (await v.eval<boolean>(`!!document.querySelector('section[aria-label="Итог пари"]')`)) throw new Error('У отменённого судом пари остался итог')
     await check(v, 'Пари: отменено судом')
+    await noWin(v, 'Пари отменено судом', '333,51 ₽')
     await v.shot('90-pari-otmeneno-sudom')
     await oneChatCall(v, 'Пари после суда')
+
+    // «Повторить» со стороны соперника (#242): 333,51 × 3 = 1 000,53, а было 1 000,55 — подпись под суммами;
+    // поменяли сумму — подписи нет, вернули — снова есть. Телефон — ещё и 320 и 360 px
+    const SUMMARY = '.offer-form .offer-summary'
+    const ROUNDED = 'В прошлый раз было 1 000,55 ₽ — копейки ушли в округление.'
+    await v.press('Повторить')
+    await v.waitIn(SUMMARY, 'Вы ставите 333,51 ₽ на „не сбудется“, соперник — 1 000,53 ₽ на „сбудется“')
+    await v.waitIn(SUMMARY, ROUNDED)
+    await v.fill('Ваша сумма, ₽', '400')
+    const other = await v.waitIn(SUMMARY, 'соперник — 1 200 ₽')
+    if (other.includes('В прошлый раз')) throw new Error('Сумму поменяли, а подпись о копейках осталась:\n' + other)
+    await v.fill('Ваша сумма, ₽', '333,51')
+    await v.waitIn(SUMMARY, ROUNDED)
+    for (const width of size.width < 600 ? [320, 360, size.width] : [size.width]) {
+      await v.resize({ ...size, name: String(width), width })
+      await noScroll(v, `«Повторить» с копейками, окно ${width} px`)
+      const bad = await v.eval<string[]>(fits('.offer-form .offer-summary p, .offer-form .form-ticket .button', '.offer-form .form-ticket .row'))
+      if (bad.length > 0) throw new Error(`«Повторить» с копейками на ${width} px: ${bad.join('; ')}`)
+    }
+    await v.resize(size)
+    await v.shot('90a-povtorit-kopeyki')
 
     // Голоса — в порядке исходов спора (#194): утверждено «Нет» / «Не сбылось» — «оставить» на месте своего
     // исхода, вторым. Событие: Боря — «Да», Вера — «Нет», Вера предложила «Нет», сутки без возражений —
@@ -342,8 +372,10 @@ export async function courts(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.waitIn('.offer .event-main', 'открыто — приём до')
     const before = await acts()
     if (before.join('|') !== 'Отозвать|Позвать в чат') throw new Error('Кнопки открытого пари у автора: ' + before.join(', '))
+    await host.waitIn('.offer-sides', 'выиграете — +100 ₽')
     shift += 2 * HOUR
     await host.waitIn('.offer .event-main', 'истекло — приём закрыт')
+    await noWin(host, 'Истёкшее пари', '200 ₽')
     const after = await acts()
     if (after.join('|') !== 'Повторить|Позвать в чат') throw new Error('Кнопки истёкшего пари у автора: ' + after.join(', '))
     await noScroll(host, 'Истёкшее пари')

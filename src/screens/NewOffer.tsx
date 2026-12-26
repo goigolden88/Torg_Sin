@@ -56,6 +56,8 @@ import {
   offerHref,
   promiseSummary,
   repeatForm,
+  repeatRounding,
+  type RepeatForm,
   roomRolesOf,
   sideLabel,
   unitsText,
@@ -592,7 +594,7 @@ export function NewOffer({
               </div>
             )
           ) : (
-            <Summary side={mySide} a={a} b={b} amount={amount} code={code} currency={room.currency} />
+            <Summary side={mySide} a={a} b={b} amount={amount} code={code} currency={room.currency} again={again} />
           )}
           {error && (
             <p className="error" role="alert">
@@ -615,7 +617,8 @@ export function NewOffer({
   )
 }
 
-// Под формой по ходу ввода: сколько ставит каждая сторона и банк — по правилам (offerStakes)
+// Под формой по ходу ввода: сколько ставит каждая сторона и банк — по правилам (offerStakes); «Повторить»
+// (again) — ещё и куда делись копейки прошлого пари (repeatRounding)
 function Summary({
   side,
   a,
@@ -623,6 +626,7 @@ function Summary({
   amount,
   code,
   currency,
+  again,
 }: {
   side: 'yes' | 'no'
   a: string
@@ -630,9 +634,11 @@ function Summary({
   amount: string
   code: CurrencyCode | null
   currency: string
+  again: RepeatForm | null
 }) {
   let text: string
   let hint = ''
+  let rounded: string | null = null
   const odds = { a: oddsNumber(a), b: oddsNumber(b) }
   const parsed = code && amount.trim() ? parseAmount(amount, code) : null
   if (!amount.trim()) text = 'Введите свою сумму — здесь появится, сколько ставит каждый.'
@@ -646,12 +652,14 @@ function Summary({
       const sum = (n: number) => money(n, currency)
       text = `Вы ставите ${sum(s.value.author)} на „${sideLabel(side)}“, соперник — ${sum(s.value.taker)} на „${sideLabel(side === 'yes' ? 'no' : 'yes')}“, банк ${sum(s.value.bank)} (кэф ${oddsLabel(odds)}).`
       if (!s.value.exact) hint = 'Сумма соперника — вниз до целой единицы.'
+      if (again) rounded = repeatRounding(again, odds, parsed.units, currency)
     }
   }
   return (
     <div className="offer-summary" aria-live="polite">
       <p>{text}</p>
       {hint && <p className="hint">{hint}</p>}
+      {rounded && <p className="hint">{rounded}</p>}
     </div>
   )
 }

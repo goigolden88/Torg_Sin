@@ -417,7 +417,7 @@ export function OfferScreen({ room, offerId, onUpdate }: { room: SavedRoom; offe
 }
 
 // Стороны пари крупно (#172): кто за что и сколько ставит, свою строку видно; под ними — основание
-// (stakesLine: кэф, банк) и «выиграете — +N»
+// (stakesLine: кэф, банк) и «выиграете — +N», пока выиграть ещё можно
 function OfferSides({ room, offer, now, taker }: { room: SavedRoom; offer: OfferView; now: number; taker: boolean }) {
   const v = offerSidesOf(room, offer, now, taker)
   return (

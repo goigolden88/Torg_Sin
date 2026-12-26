@@ -497,11 +497,18 @@ export function checkCancel(e: CancelRoles, outcome: OutcomeView | null, memberI
   return reason === null && cancelNeedsReason(e, memberId) ? NEED_REASON : null
 }
 
+// Кто голосует по возражению из участников members: не ставившие и не предмет спора; решает ведущий —
+// никто. Вышедшие и «выбывшие» — тоже участники. Сервер зовёт с участниками на миг возражения
+// (eventVoters), экран до возражения — с нынешними: что будет, если возразить сейчас
+export function votersAmong(e: Pick<EventRoles, 'bets' | 'hostId' | 'subjectId'>, members: readonly string[]): string[] {
+  if (hostDecides(e)) return []
+  return members.filter((m) => !betOn(e, m) && m !== e.subjectId)
+}
+
 // Голосующие: участники на миг первого возражения, кто не ставил и не предмет спора.
 // Возражения нет или решает ведущий — никого
 export function eventVoters(e: EventState): string[] {
-  if (e.objections.length === 0 || hostDecides(e)) return []
-  return e.members.filter((m) => !betOn(e, m) && m !== e.subjectId)
+  return e.objections.length === 0 ? [] : votersAmong(e, e.members)
 }
 
 // Может ли участник предложить исход на now — и после «приём до», и раньше («Исход уже известен»:

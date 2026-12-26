@@ -43,6 +43,7 @@ import {
   NEED_OBJECTION,
   OBJECTION_TIME,
   VOTING_TIME,
+  votersAmong,
   voteWinner,
   LONG_CHECK,
   LONG_CLARIFICATION,
@@ -505,6 +506,22 @@ describe('исход события', () => {
     expect(hostDecides(e)).toBe(false)
     expect(eventVoters(e)).toEqual([])
     expect(outcomeAt(log, P)).toMatchObject({ status: 'court', voters: [] })
+  })
+
+  it('кто будет голосовать — до возражения (votersAmong) тот же ответ, что у сервера после него', () => {
+    const left: LogEntry = { id: 'LD', at: P - 1, memberId: 'D', type: 'member.left', requestId: 'QLD' }
+    const bets = (...who: string[]) => who.map((m, i) => bet(m, i % 2 ? '2' : '1', 100))
+    const before = (subject: string | null, ...entries: LogEntry[]) => [...room, created(subject), ...entries, propose('A', '1')]
+    const members = ['H', 'A', 'B', 'C', 'D']
+    const check = (log: LogEntry[], voters: string[]) => {
+      expect(votersAmong(roomEvents(log)[0], members)).toEqual(voters)
+      expect(eventVoters(roomEvents([...log, object('B', P)])[0])).toEqual(voters)
+    }
+    check(before(null, ...bets('H', 'A', 'B', 'C', 'D')), []) // ставили все
+    check(before('D', ...bets('H', 'A', 'B', 'C')), []) // не ставил только предмет спора
+    check(before(null, ...bets('H', 'A', 'B', 'C')), ['D']) // есть один голосующий
+    check(before(null, ...bets('H', 'A', 'B', 'C'), left), ['D']) // единственный не ставивший вышел — всё равно голосующий
+    check(before(null, ...bets('A', 'B')), []) // решает ведущий — голосования нет
   })
 
   it('записи не по правилам не действуют: возражение до предложения, второе от того же, решение без возражения, второй голос', () => {
