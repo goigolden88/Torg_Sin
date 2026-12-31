@@ -4,6 +4,7 @@
 // форму повторённого пула, лота и выбора (пари — offerParts). Чистые функции без DOM — с тестами
 // (disputeParts.test.ts)
 import { AUCTION_MAX } from '../rules/auction'
+import { plural } from '../rules/currency'
 import { OTHER, yesNoOutcomes } from '../rules/event'
 import type { ChoiceView, EventView, LotView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
@@ -40,6 +41,18 @@ export function newDisputeRoute(hash: string): NewDisputeRoute | null {
 
 // Подсказка вверху формы «Повторить» (Р-58) — одна у всех видов
 export const REPEAT_NOTE = 'Повтор: условия прежние, сроки сдвинуты. Проверьте условие — даты в тексте сами не меняются.'
+
+// Дата исхода дальше года от сегодня — тихая строка у поля: вдруг опечатка в годе. Заводить не мешает. Лет — полных,
+// по календарю телефона; ровно через год — ещё не дальше. Ближе или даты нет — null
+export function farOutcomeNote(expectedAt: number | null, now: number): string | null {
+  if (expectedAt === null) return null
+  const to = new Date(expectedAt)
+  const from = new Date(now)
+  const day = to.getMonth() - from.getMonth() || to.getDate() - from.getDate() // день года раньше или позже сегодняшнего
+  const years = to.getFullYear() - from.getFullYear() - (day < 0 ? 1 : 0)
+  if (years < 1 || (years === 1 && day === 0)) return null
+  return `Исход через ${years} ${plural(BigInt(years), ['год', 'года', 'лет'])} — год верный?`
+}
 
 // «Повторить» прошедший пул (Р-58): «Новый спор», вид «Пул», с условиями события eventId
 export function repeatEventHref(roomId: string, eventId: string): string {

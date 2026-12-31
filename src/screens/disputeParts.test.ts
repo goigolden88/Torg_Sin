@@ -6,6 +6,7 @@ import type { ChoiceView, EventView, LotView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import {
   DISPUTE_KINDS,
+  farOutcomeNote,
   newDisputeHref,
   newDisputeRoute,
   repeatChoiceForm,
@@ -72,6 +73,26 @@ describe('«Новый спор»: адреса', () => {
 
   it('переключатель — четыре вида по порядку', () => {
     expect(DISPUTE_KINDS.map((k) => k.label)).toEqual(['Пул', 'Пари', 'Лот', 'Выбор'])
+  })
+})
+
+describe('дата исхода дальше года — «год верный?»', () => {
+  const at = (year: number, month: number, day: number, hour = 12) => new Date(year, month - 1, day, hour).getTime()
+  const NOW = at(2026, 12, 31)
+
+  it('ближе года, ровно через год и без даты — строки нет', () => {
+    expect(farOutcomeNote(null, NOW)).toBeNull()
+    expect(farOutcomeNote(at(2027, 1, 1), NOW)).toBeNull()
+    expect(farOutcomeNote(at(2027, 12, 31, 23), NOW)).toBeNull()
+    expect(farOutcomeNote(at(2020, 1, 1), NOW)).toBeNull()
+  })
+
+  it('дальше — полных лет, слово по числу', () => {
+    expect(farOutcomeNote(at(2028, 1, 1), NOW)).toBe('Исход через 1 год — год верный?')
+    expect(farOutcomeNote(at(2028, 12, 30), NOW)).toBe('Исход через 1 год — год верный?')
+    expect(farOutcomeNote(at(2028, 12, 31), NOW)).toBe('Исход через 2 года — год верный?')
+    expect(farOutcomeNote(at(2032, 1, 2), NOW)).toBe('Исход через 5 лет — год верный?')
+    expect(farOutcomeNote(at(2206, 12, 31), NOW)).toBe('Исход через 180 лет — год верный?')
   })
 })
 

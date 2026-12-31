@@ -20,6 +20,7 @@ import { useEscape } from './BackLink'
 import { choiceHowLines, choiceHref, choiceLatestLine, choiceRoomOf } from './choiceParts'
 import { REPEAT_NOTE, repeatChoiceForm } from './disputeParts'
 import { nameOf } from './eventParts'
+import { inPlayMember } from './memberParts'
 import { serverTime, useRoom } from './useRoom'
 
 const HOUR = 60 * 60 * 1000
@@ -44,7 +45,10 @@ export function NewChoice({
   })
   const [question, setQuestion] = useState(again?.question ?? '')
   const [options, setOptions] = useState<string[]>(again?.options ?? ['', ''])
-  const [recipient, setRecipient] = useState(again?.recipient ?? room.hostId)
+  const [chosen, setRecipient] = useState(again?.recipient ?? room.hostId)
+  // Получатель — только из тех, кто в игре (Р-41); выбранного пометили «выбыл», пока форма открыта, — снова ведущий
+  const players = room.members.filter(inPlayMember)
+  const recipient = players.some((m) => m.id === chosen) ? chosen : room.hostId
   const [cashbox, setCashbox] = useState(again?.cashbox ?? false)
   // Подсказки сроков: варианты — через час к ровному часу, вклады — через сутки к ровному часу
   const [optionsUntil, setOptionsUntil] = useState(() => toLocalInput(again?.optionsUntil ?? Math.ceil((Date.now() + HOUR) / HOUR) * HOUR))
@@ -169,7 +173,7 @@ export function NewChoice({
           <fieldset className="field">
             <legend>Получатель</legend>
             <div className="chips">
-              {room.members.map((m) => (
+              {players.map((m) => (
                 <label key={m.id} className="chip">
                   <input type="radio" name="choice-recipient" value={m.id} checked={recipient === m.id} onChange={() => setRecipient(m.id)} />
                   <span className="chip-name">

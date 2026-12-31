@@ -1,6 +1,6 @@
 // Исход пари на экране пари (Р-05, Р-06, Р-23): отметки сторон, решение гаранта, новый гарант, итог.
 // Фаза и сроки — offerOutcome на часах сервера по ходу исхода из ответа (offerState); кто какие кнопки
-// видит — правила (sideOf, checkMark, checkDecide, checkDecline, checkNominate), без своих проверок;
+// видит — правила (sideOf, checkMark, checkDecide, checkDecline, nomineesOf), без своих проверок;
 // итог сторон — offerNets. Блок — у принятого, когда «исход к» настал или исход уже пошёл; до «исход
 // к» сторонам — «Исход уже известен?»: отметить можно в любой миг после принятия (Р-27). Каждое
 // действие — окном подтверждения экрана пари (номер запроса по пари, действию и выбору — Р-13). Сроки в
@@ -14,7 +14,6 @@ import {
   checkDecide,
   checkDecline,
   checkMark,
-  checkNominate,
   courtFrom,
   offerOutcome,
   sideOf,
@@ -28,7 +27,7 @@ import type { SavedRoom } from '../store/db'
 import { CourtBlock } from './CourtBlock'
 import { courtRoomOf } from './courtParts'
 import { nameOf } from './eventParts'
-import { courtWhy, netsOf, offerCourt, offerMayAppeal, offerState, promiseResultText, roomRolesOf, sideMember, who, winnerLabel, type OfferAsk } from './offerParts'
+import { courtWhy, netsOf, nomineesOf, offerCourt, offerMayAppeal, offerState, promiseResultText, sideMember, who, winnerLabel, type OfferAsk } from './offerParts'
 import { capital, spanText, viewTimes } from './paceParts'
 import { settleHref } from './settleParts'
 
@@ -82,8 +81,7 @@ export function OfferOutcome({
   const mayMark = mySide !== null && checkMark(state, me, 'author') === null
   const mayDecide = checkDecide(state, me, 'author', now) === null
   const mayDecline = checkDecline(state, me, now) === null
-  const roles = roomRolesOf(room)
-  const candidates = mySide ? room.members.filter((m) => checkNominate(state, me, m.id, roles, now) === null).map((m) => m.id) : []
+  const candidates = nomineesOf(room, offer, now) // только кто в игре (Р-41)
   const mayNominate = candidates.length > 0
   const guarantor = who(room, out.guarantorId)
   // Пари без гаранта (Р-36), пока стороны его не назвали: разошлись или одна молчит — сразу суд
@@ -544,7 +542,8 @@ function NominateForm({
   function submit(e: FormEvent) {
     e.preventDefault()
     if (disabled) return
-    if (!chosen) return setError('Выберите участника')
+    // Выбранного пометили «выбыл», пока форма открыта, — его в списке уже нет
+    if (!chosen || !candidates.includes(chosen)) return setError('Выберите участника')
     setError('')
     onChoose(chosen)
   }

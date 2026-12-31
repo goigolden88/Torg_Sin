@@ -28,6 +28,9 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     const borya = await join('Боря')
     const vera = await join('Вера')
     const gena = await join('Гена')
+    // Дима помечен «выбыл» (Р-41): его не предлагают ни в новые гаранты, ни в получатели «Выбора»
+    const dima = await join('Дима')
+    await api(server, `${rooms}/members/${dima.memberId}/drop`, room.key, {})
     const open = async (name: string, key: string) => {
       const { token } = await api<{ token: string }>(server, `${rooms}/device`, key, {})
       const device = await Device.open(cdp, size, name)
@@ -231,6 +234,9 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     // Аня называет Гену; Вера видит, кого назвала Аня, и называет того же — Гена гарант
     await host.goto(offerHref(lapse))
     await host.waitText('Назовите нового гаранта')
+    const chips = (name: string) =>
+      host.eval<string>(`[...document.querySelectorAll('input[name="${name}"]')].map((i) => i.closest('label').innerText.trim()).join(', ')`)
+    if ((await chips('offer-nominee')) !== 'Боря, Гена') throw new Error('В новые гаранты предлагают: ' + (await chips('offer-nominee')))
     await host.press('Гена')
     await host.press('Назвать гарантом')
     await host.waitText('Назвать гарантом: Гена?')
@@ -300,6 +306,13 @@ export async function offerOutcomes(cdp: Cdp, size: Size, startServer: ServerMod
     if (steps !== 'Приём · Исход · Суд · Окончательно') throw new Error('Шаги пари в суде без апелляции: ' + steps)
     await check(boryaPhone, 'Пари: суд без гаранта')
     await boryaPhone.shot('63b-pari-sud-bez-garanta')
+
+    // «Новый выбор»: получатель — без выбывшего Димы
+    await host.goto(`${SITE}#/room/${room.roomId}/choice/new`)
+    await host.waitText('Получатель')
+    if ((await chips('choice-recipient')) !== 'Аня — ведущий, Боря, Вера, Гена') throw new Error('Получатели «Выбора»: ' + (await chips('choice-recipient')))
+    await noScroll(host, 'Новый выбор')
+    await host.shot('63c-vybor-bez-vybyvshego')
 
     // Действия исхода не завели лишних пари: на сервере — четыре
     const seen = (await (await fetch(server.url + rooms, { headers: { Authorization: 'Bearer ' + room.key } })).json()) as { offers: unknown[] }
