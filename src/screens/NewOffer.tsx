@@ -43,7 +43,7 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedOffers, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
-import { REPEAT_NOTE } from './disputeParts'
+import { farOutcomeNote, REPEAT_NOTE } from './disputeParts'
 import { money, nameOf, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import {
   auctionLine,
@@ -54,6 +54,7 @@ import {
   oddsLabel,
   oddsNumber,
   offerHref,
+  playingRolesOf,
   promiseSummary,
   repeatForm,
   repeatRounding,
@@ -160,6 +161,7 @@ export function NewOffer({
   const startUnits = parse(start)
   const stepText = step ?? (startUnits !== null && code ? unitsText(auctionStep(startUnits), code) : '')
   const endAt = fromLocalInput(closes) // конец торга — для строки «Торг закончится не позже …»
+  const farNote = farOutcomeNote(fromLocalInput(expected), serverTime(clock))
   const others = room.members.filter((m) => m.id !== room.memberId)
   // Адресат и гарант — только из тех, кто в игре: вышедших и помеченных «выбыл» в выборе нет (Р-40, Р-41)
   const players = others.filter(inPlayMember)
@@ -173,7 +175,7 @@ export function NewOffer({
   const mySide = fixedSide ?? side
   // «Без гаранта» — только если судить есть кому (правило offerGuarantor, как у сервера)
   const noneOk = (toId: string, subjectId: string) =>
-    offerGuarantor({ to: toId || null, guarantor: null, noGuarantor: true, subject: subjectId || null }, room.memberId, roomRolesOf(room)).ok
+    offerGuarantor({ to: toId || null, guarantor: null, noGuarantor: true, subject: subjectId || null }, room.memberId, playingRolesOf(room)).ok
   const mayNone = noneOk(to, subject)
   const silence = spanText((pace?.times ?? NORMAL_TIMES).silence)
   // «Ещё условия» свёрнуто — одной строкой: кэф (или старт торга), сроки, гарант, предмет спора
@@ -263,7 +265,7 @@ export function NewOffer({
       subject: subject || null,
     })
     if (!checked.ok) return setError(checked.error)
-    const g = offerGuarantor(checked.value, room.memberId, roomRolesOf(room))
+    const g = offerGuarantor(checked.value, room.memberId, playingRolesOf(room))
     if (!g.ok) return setError(g.error)
     const about = checkOfferSubject(checked.value, room.memberId, roomRolesOf(room))
     if (about) return setError(about)
@@ -508,6 +510,7 @@ export function NewOffer({
                 <label className="field">
                   <span>Исход к</span>
                   <input className="input" type="datetime-local" value={expected} onChange={(e) => setExpected(e.target.value)} />
+                  {farNote && <span className="hint">{farNote}</span>}
                 </label>
               </div>
               {auction ? (

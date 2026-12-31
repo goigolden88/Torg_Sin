@@ -13,9 +13,11 @@ import {
   mayRevokeOffer,
   moreTermsLine,
   nextBid,
+  nomineesOf,
   offerSidesOf,
   offerState,
   outbid,
+  playingRolesOf,
   promiseLine,
   promiseOf,
   promiseResultText,
@@ -25,6 +27,7 @@ import {
   repeatHref,
   repeatRounding,
   repeatTimes,
+  roomRolesOf,
   stakesLine,
   stakesOf,
   unitsText,
@@ -437,6 +440,62 @@ describe('пари на обещание', () => {
     )
     expect(promiseSummary('  ', 'моет машину')).toBe('Введите своё обещание — здесь появится, кто что сделает, если проиграет.')
     expect(promiseSummary('везу шашлык', ' ')).toBe('Введите обещание соперника: что он сделает, если проиграет.')
+  })
+})
+
+describe('кого предлагаем в гаранты: только кто в игре (Р-41)', () => {
+  const DONE = END + 2 * HOUR // гарант отказался
+  const need = (extra: Partial<OfferView> = {}) =>
+    simple({
+      status: 'accepted',
+      accepted: { by: 'V', at: T0 + MINUTE },
+      outcome: {
+        phase: 'need-guarantor',
+        marks: { author: 'author', taker: 'taker' },
+        guarantorId: 'A',
+        turnAt: END + HOUR,
+        guarantorUntil: END + 73 * HOUR,
+        needSince: DONE,
+        nominations: {},
+        approved: null,
+        finalAt: null,
+      },
+      ...extra,
+    })
+  const marked = (me: string, id: string, mark: { left?: true; dropped?: true }): SavedRoom => ({
+    ...room(me),
+    members: room(me).members.map((m) => (m.id === id ? { ...m, ...mark } : m)),
+  })
+
+  it('новый гарант: выбывшего и вышедшего нет, снятая метка возвращает', () => {
+    expect(nomineesOf(room('B'), need(), DONE)).toEqual(['A', 'G'])
+    expect(nomineesOf(marked('B', 'G', { dropped: true }), need(), DONE)).toEqual(['A'])
+    expect(nomineesOf(marked('B', 'G', { left: true }), need(), DONE)).toEqual(['A'])
+    expect(nomineesOf(marked('B', 'G', {}), need(), DONE)).toEqual(['A', 'G'])
+  })
+
+  it('никого не осталось — пусто; не стороне и пока гарант решает — тоже', () => {
+    expect(nomineesOf(marked('B', 'G', { dropped: true }), need({ subjectId: 'A' }), DONE)).toEqual([])
+    expect(nomineesOf(room('G'), need(), DONE)).toEqual([])
+    expect(nomineesOf(room('B'), simple({ accepted: { by: 'V', at: T0 + MINUTE } }), DONE)).toEqual([])
+  })
+
+  it('выбывшая сторона доигрывает своё — называет гаранта', () => {
+    expect(nomineesOf(marked('B', 'B', { dropped: true }), need(), DONE)).toEqual(['A', 'G'])
+  })
+
+  it('роли для выбора — без выбывших и вышедших; для своего доигрывания — все', () => {
+    expect(playingRolesOf(marked('B', 'G', { dropped: true })).members).toEqual(['A', 'B', 'V'])
+    expect(playingRolesOf(marked('B', 'G', { left: true })).members).toEqual(['A', 'B', 'V'])
+    expect(roomRolesOf(marked('B', 'G', { dropped: true })).members).toEqual(['A', 'B', 'V', 'G'])
+  })
+
+  it('«Повторить» без гаранта: выбывшие не судят — «без гаранта» не подставляется', () => {
+    const o = simple({ to: 'V', guarantorId: null, accepted: { by: 'V', at: T0 + MINUTE } })
+    const r = marked('B', 'G', { dropped: true })
+    expect(repeatForm(r, o, DONE).none).toBe(true) // судит ведущая
+    const alone: SavedRoom = { ...r, members: r.members.filter((m) => m.id !== 'A') }
+    expect(repeatForm(alone, o, DONE).none).toBe(false)
   })
 })
 

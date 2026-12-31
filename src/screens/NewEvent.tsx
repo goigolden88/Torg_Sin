@@ -12,7 +12,7 @@ import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import { ulid } from '../rules/ulid'
 import { savedEvents, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
-import { REPEAT_NOTE, repeatEventForm } from './disputeParts'
+import { farOutcomeNote, REPEAT_NOTE, repeatEventForm } from './disputeParts'
 import { eventHref, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import { roomTimesLine } from './paceParts'
 import { serverTime, useRoom } from './useRoom'
@@ -59,6 +59,7 @@ export function NewEvent({
   const sending = useRef(false)
   const pending = useRef<PendingRequest | null>(null)
   const back = '#/room/' + room.id
+  const farNote = farOutcomeNote(fromLocalInput(expected), serverTime(clock))
 
   useEscape(
     useCallback(() => {
@@ -196,6 +197,7 @@ export function NewEvent({
             <label className="field">
               <span>Исход ожидается к</span>
               <input className="input" type="datetime-local" value={expected} onChange={(e) => setExpected(e.target.value)} />
+              {farNote && <span className="hint">{farNote}</span>}
             </label>
           </div>
           <p className="hint">Время — местное, на этом устройстве. Приём закрывается по часам сервера.</p>

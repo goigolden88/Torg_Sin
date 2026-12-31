@@ -9,6 +9,7 @@ import {
   AUCTION_MAX,
   auctionLatestEnd,
   bestBid,
+  checkNominate,
   checkOfferSubject,
   checkWithdraw,
   MAX_ODDS,
@@ -101,7 +102,6 @@ export type RepeatForm = {
 }
 export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatForm {
   const me = room.memberId
-  const roles = roomRolesOf(room)
   const taker = offerAt(offerState(o), now).accepted?.by ?? null
   const flip = me !== o.authorId && me === taker
   const stakes = stakesOf(o)
@@ -110,9 +110,9 @@ export function repeatForm(room: SavedRoom, o: OfferView, now: number): RepeatFo
   const side = flip ? (o.side === 'yes' ? 'no' : 'yes') : o.side
   const rival = o.auction ? null : flip ? o.authorId : me === o.authorId ? (taker ?? o.to) : null
   const to = inPlay(rival) ? rival : null
-  const subject = inPlay(o.subjectId) && checkOfferSubject({ subject: o.subjectId, side, to }, me, roles) === null ? o.subjectId : null
+  const subject = inPlay(o.subjectId) && checkOfferSubject({ subject: o.subjectId, side, to }, me, roomRolesOf(room)) === null ? o.subjectId : null
   const g = o.guarantorId
-  const allowed = (g === null || inPlay(g)) && offerGuarantor({ to, guarantor: g, noGuarantor: g === null, subject }, me, roles).ok
+  const allowed = (g === null || inPlay(g)) && offerGuarantor({ to, guarantor: g, noGuarantor: g === null, subject }, me, playingRolesOf(room)).ok
 
   return {
     condition: o.condition,
@@ -326,9 +326,23 @@ function acceptedLine(room: SavedRoom, offer: OfferView, now: number) {
   return <span className="status final">окончательно: {plus}</span>
 }
 
-// Ведущий и участники комнаты — для правил пари
+// Ведущий и участники комнаты — для правил пари: все, и вышедшие, и «выбывшие» — кто доигрывает своё и о ком спор
 export function roomRolesOf(room: SavedRoom): RoomRoles {
   return { hostId: room.hostId, members: room.members.map((m) => m.id) }
+}
+
+// То же, но только участники в игре (Р-41) — как у сервера: кого можно назвать гарантом и адресатом и кто судит
+// пари «без гаранта»
+export function playingRolesOf(room: SavedRoom): RoomRoles {
+  return { hostId: room.hostId, members: room.members.filter(inPlayMember).map((m) => m.id) }
+}
+
+// Кого я могу назвать новым гарантом пари на now (checkNominate): вышедших и «выбывших» нет; я не сторона или
+// гарант не нужен — никого
+export function nomineesOf(room: SavedRoom, o: OfferView, now: number): string[] {
+  const state = offerState(o)
+  const roles = playingRolesOf(room)
+  return roles.members.filter((id) => checkNominate(state, room.memberId, id, roles, now) === null)
 }
 
 // Суммы обеих сторон и банк — по кэфу (offerStakes); у торга (Р-37) — из сумм (offerAmounts: принятое

@@ -1,4 +1,4 @@
-import { api, chatCall, confirmTwice, Device, FEED, HISTORY_COUNT, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
+import { api, chatCall, confirmTwice, Device, FEED, fits, HISTORY_COUNT, PASSWORD, SITE, type Cdp, type ServerModule, type Size } from './common.ts'
 
 // Пари (#52). Свой запасной сервер; комната «Дача 2026»: Аня — ведущая, Боря, Вера; на устройства —
 // ссылкой для другого устройства. Пусто → Аня предлагает Боре «3 к 1, 300 ₽» (ведущая — сторона:
@@ -81,6 +81,25 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     if ((await kind(host)) !== 'Пул') throw new Error('«Новый спор»: выбран вид ' + (await kind(host)))
     await noScroll(host, '«Новый спор»: пул')
     await host.shot('43a-novyy-spor-pul')
+    // Дата исхода дальше года — тихая строка у поля; вернули дату — строки нет
+    const farDate = async (label: string, where: string, file: string) => {
+      const old = await host.eval<string>(
+        `[...document.querySelectorAll('label')].find((l) => l.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)}).querySelector('input').value`,
+      )
+      if (await host.eval<boolean>(`document.body.innerText.includes('год верный?')`)) throw new Error(`${where}: «год верный?» у близкой даты`)
+      await host.fill(label, `${Number(old.slice(0, 4)) + 7}-06-15T12:00`)
+      await host.waitIn('.times', ' лет — год верный?')
+      for (const width of size.width < 600 ? [320, 360, size.width] : [size.width]) {
+        if (width !== size.width) await host.resize({ ...size, name: String(width), width })
+        await noScroll(host, `${where}, ${width} px: далёкая дата`)
+        const bad = await host.eval<string[]>(fits('.times .field, .times .hint', '.none'))
+        if (bad.length > 0) throw new Error(`${where} на ${width} px: ${bad.join('; ')}`)
+      }
+      await host.resize(size)
+      await host.shot(file)
+      await host.fill(label, old)
+    }
+    await farDate('Исход ожидается к', 'Новый пул', '43d-daleko-pul')
     await host.press('Лот')
     await host.waitText('Конец торга')
     await host.waitText('Название')
@@ -122,6 +141,7 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     await host.waitIn('.offer-summary', 'Вы ставите 300 ₽ на „сбудется“, соперник — 100 ₽ на „не сбудется“, банк 400 ₽ (кэф 3 к 1).')
     await noScroll(host, 'Форма пари: «Ещё условия»')
     await host.shot('44b-novoe-pari-eshchyo-usloviya')
+    await farDate('Исход к', 'Новое пари', '44c-daleko-pari')
     await host.press('Предложить пари')
     await host.waitText('Предложить пари?')
     await host.waitIn('.modal', 'Вы ставите 300 ₽ на „сбудется“, соперник — 100 ₽ (кэф 3 к 1), банк 400 ₽.')
@@ -160,6 +180,7 @@ export async function offers(cdp: Cdp, size: Size, startServer: ServerModule['st
     await boryaPhone.shot('47b-pozvat-v-chat')
     await accept(boryaPhone)
     await boryaPhone.waitIn('.modal', 'Вы ставите 100 ₽ против 300 ₽ — кэф 3 к 1, банк 400 ₽.')
+    await boryaPhone.waitIn('.modal', 'Ваша сторона — „не сбудется“, Аня — „сбудется“.')
     await boryaPhone.shot('47a-prinyat-podtverzhdenie')
     await confirmTwice(boryaPhone, 'принято — ждём исхода к')
     const left = await buttons(boryaPhone)
