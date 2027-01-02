@@ -6,6 +6,7 @@ import type { ChoiceView, EventView, LotView } from '../rules/protocol'
 import type { SavedRoom } from '../store/db'
 import {
   DISPUTE_KINDS,
+  disputeKindHref,
   farOutcomeNote,
   newDisputeHref,
   newDisputeRoute,
@@ -33,6 +34,10 @@ describe('«Новый спор»: адреса', () => {
     expect(newDisputeRoute('#/room/R1/offer/new')).toEqual({ id: 'R1', dispute: 'offer' })
     expect(newDisputeRoute('#/room/R1/lot/new')).toEqual({ id: 'R1', dispute: 'lot' })
     expect(newDisputeRoute('#/room/R1/choice/new')).toEqual({ id: 'R1', dispute: 'choice' })
+  })
+
+  it('вид, выбранный переключателем, — в адресе и после перезагрузки тот же (Р-69)', () => {
+    for (const { kind } of DISPUTE_KINDS) expect(newDisputeRoute(disputeKindHref('R1', kind))).toEqual({ id: 'R1', dispute: kind })
   })
 
   it('«Повторить» торг (Р-37) — пари с номером исходного', () => {

@@ -7,20 +7,22 @@
 // введённое остаётся. Проверка до отправки — правила (checkChoiceInput, checkChoiceTimes на часах сервера).
 // Enter отправляет, Esc — в комнату (из окна — закрывает окно). Шапка — «Новый спор» с переключателем видов
 // (head, NewDispute, #172). repeat — «Повторить» прошедший выбор (Р-58): вопрос, варианты и получатель на месте,
-// обе фазы той же длительности (repeatChoiceForm)
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
+// обе фазы той же длительности (repeatChoiceForm). Набранное — черновиком на устройстве (Р-69, useDraft)
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createChoice } from '../api'
 import { checkChoiceInput, checkChoiceTimes, MAX_CHOICE_OPTION, MAX_CHOICE_OPTIONS, NEED_CHOICE_TIMES, type ChoiceInput } from '../rules/choice'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
 import { MAX_EVENT_TEXT } from '../rules/event'
-import { formKey, requestFor, type PendingRequest } from '../rules/request'
-import { ulid } from '../rules/ulid'
+import { formKey } from '../rules/request'
 import { savedChoices, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
 import { choiceHowLines, choiceHref, choiceLatestLine, choiceRoomOf } from './choiceParts'
 import { REPEAT_NOTE, repeatChoiceForm } from './disputeParts'
+import { DraftNote } from './DraftNote'
+import { draftRecipient, restoreChoice } from './draftParts'
 import { nameOf } from './eventParts'
 import { inPlayMember } from './memberParts'
+import { useDraft, useStoredDraft } from './useDraft'
 import { serverTime, useRoom } from './useRoom'
 
 const HOUR = 60 * 60 * 1000
@@ -31,11 +33,13 @@ export function NewChoice({
   repeat,
   head,
   onUpdate,
+  onReset,
 }: {
   room: SavedRoom
   repeat?: string
   head: ReactNode
   onUpdate: (room: SavedRoom) => void
+  onReset: (delivered: string | null) => void // форма с нуля (Р-69)
 }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   // «Повторить» (Р-58): условия прошедшего выбора; выбора на устройстве нет — пустая форма
@@ -43,23 +47,50 @@ export function NewChoice({
     const source = repeat ? savedChoices(room).find((c) => c.id === repeat) : undefined
     return source ? repeatChoiceForm(room, source, serverTime(clock)) : null
   })
-  const [question, setQuestion] = useState(again?.question ?? '')
-  const [options, setOptions] = useState<string[]>(again?.options ?? ['', ''])
-  const [chosen, setRecipient] = useState(again?.recipient ?? room.hostId)
+  // Черновик (Р-69): набранное в прошлый раз; у «Повторить» — не читается и не пишется
+  const stored = useStoredDraft(room.id, 'choice', !!again)
+  // Подсказки сроков: варианты — через час к ровному часу, вклады — через сутки к ровному часу
+  const [fresh] = useState(() => ({
+    optionsUntil: toLocalInput(Math.ceil((Date.now() + HOUR) / HOUR) * HOUR),
+    closes: toLocalInput(Math.ceil((Date.now() + DAY) / HOUR) * HOUR),
+  }))
+  const [kept] = useState(() => stored && restoreChoice(stored.fields, room, fresh, serverTime(clock)))
+  const [notes, setNotes] = useState<string[]>(kept?.notes ?? [])
+  const from = again ?? kept
+  const [question, setQuestion] = useState(from?.question ?? '')
+  const [options, setOptions] = useState<string[]>(from?.options ?? ['', ''])
+  const [chosen, setRecipient] = useState(from?.recipient ?? room.hostId)
   // Получатель — только из тех, кто в игре (Р-41); выбранного пометили «выбыл», пока форма открыта, — снова ведущий
   const players = room.members.filter(inPlayMember)
   const recipient = players.some((m) => m.id === chosen) ? chosen : room.hostId
-  const [cashbox, setCashbox] = useState(again?.cashbox ?? false)
-  // Подсказки сроков: варианты — через час к ровному часу, вклады — через сутки к ровному часу
-  const [optionsUntil, setOptionsUntil] = useState(() => toLocalInput(again?.optionsUntil ?? Math.ceil((Date.now() + HOUR) / HOUR) * HOUR))
-  const [closes, setCloses] = useState(() => toLocalInput(again?.closesAt ?? Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
+  const [cashbox, setCashbox] = useState(from?.cashbox ?? false)
+  const [optionsUntil, setOptionsUntil] = useState(again ? toLocalInput(again.optionsUntil) : (kept?.optionsUntil ?? fresh.optionsUntil))
+  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : (kept?.closes ?? fresh.closes))
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<ChoiceInput | null>(null)
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
   const sending = useRef(false)
-  const pending = useRef<PendingRequest | null>(null)
   const back = '#/room/' + room.id
+
+  const draft = useDraft({
+    room,
+    kind: 'choice',
+    off: !!again,
+    stored,
+    fields: { question, options, recipient, cashbox, optionsUntil, closes },
+    busy,
+    onReset,
+  })
+  // Комната обновилась с сервера, а получатель из черновика вышел — теперь ведущий, и об этом сказано
+  useEffect(() => {
+    if (!kept) return
+    const fit = draftRecipient(chosen, cashbox, room)
+    if (!fit.notes.length) return
+    setRecipient(fit.recipient)
+    setCashbox(fit.cashbox)
+    setNotes((list) => [...list, ...fit.notes])
+  }, [room.members])
 
   useEscape(
     useCallback(() => {
@@ -96,8 +127,7 @@ export function NewChoice({
     if (!ask || sending.current) return
     const x = ask
     const form = formKey(room.id, 'choice', x.question, x.options.join('\n'), x.recipient, String(x.cashbox), String(x.optionsUntil), String(x.closesAt))
-    const request = requestFor(pending.current, form, ulid)
-    pending.current = request
+    const request = draft.request(form)
     sending.current = true
     setBusy(true)
     try {
@@ -114,7 +144,7 @@ export function NewChoice({
         setAsk(null)
         return setError(res.error)
       }
-      pending.current = null
+      draft.sent()
       await refresh() // выбор — в комнату на устройстве; не вышло — экран выбора спросит сам
       location.hash = choiceHref(room.id, res.value.choice.id)
     } finally {
@@ -127,6 +157,7 @@ export function NewChoice({
     <div className="card event-form choice-form">
       {head}
       {again && <p className="hint">{REPEAT_NOTE}</p>}
+      {draft.restored && <DraftNote notes={notes} busy={busy} onClear={draft.clear} />}
       <p className="hint">Компания решает, куда поехать или что купить: каждый вкладывает в свой вариант, побеждает большая сумма.</p>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}
