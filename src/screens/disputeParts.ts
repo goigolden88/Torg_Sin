@@ -26,6 +26,11 @@ export function newDisputeHref(roomId: string): string {
   return `#/room/${roomId}/new`
 }
 
+// «Новый спор» с видом — адрес, который встаёт при выборе вида переключателем (Р-69)
+export function disputeKindHref(roomId: string, kind: DisputeKind): string {
+  return `#/room/${roomId}/${kind}/new`
+}
+
 export type NewDisputeRoute = { id: string; dispute: DisputeKind; repeat?: string }
 
 // Адрес → «Новый спор» с видом; не он — null. repeat — «Повторить» прошедший спор того же вида (Р-58)

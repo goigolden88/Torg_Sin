@@ -3721,6 +3721,34 @@ h3 {
   margin: 0;
 }
 
+/* «Восстановлен черновик» (Р-69): слова и «Очистить» — рядом, на узком — под словами */
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  border-radius: 0 10px 10px 0;
+}
+
+.draft-note-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.draft-note-text p {
+  margin: 0;
+}
+
+.draft-note-text .draft-note-warn {
+  margin-top: 0.35rem;
+  color: var(--warn);
+}
+
 /* «Ещё условия» пари: свёрнуто — строка с текущими значениями и знаком «▾», раскрыто — поля под ней */
 .more-toggle {
   display: flex;

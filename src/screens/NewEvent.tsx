@@ -3,18 +3,21 @@
 // предмет спора — участник или никто; под сроками — сроки комнаты (темп, Р-35). Повтор той же формы — тот же номер запроса: двойное
 // нажатие и «Завести» ещё раз после «нет связи» дают одно событие (Р-13). Ошибка — текст сервера,
 // введённое остаётся. Шапка — «Новый спор» с переключателем видов (head, NewDispute, #172). repeat —
-// «Повторить» прошедшее событие (Р-58): условия на месте, сроки сдвинуты (repeatEventForm)
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
+// «Повторить» прошедшее событие (Р-58): условия на месте, сроки сдвинуты (repeatEventForm). Набранное — черновиком
+// на устройстве (Р-69, useDraft)
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createEvent } from '../api'
 import { fromLocalInput, toLocalInput } from '../rules/date'
 import { checkEventInput, MAX_EVENT_TEXT, MAX_OUTCOME, MAX_OUTCOMES, MIN_OUTCOMES, NEED_TIMES, OTHER } from '../rules/event'
-import { formKey, requestFor, type PendingRequest } from '../rules/request'
-import { ulid } from '../rules/ulid'
+import { formKey } from '../rules/request'
 import { savedEvents, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
 import { farOutcomeNote, REPEAT_NOTE, repeatEventForm } from './disputeParts'
+import { DraftNote } from './DraftNote'
+import { draftSubject, restoreEvent } from './draftParts'
 import { eventHref, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import { roomTimesLine } from './paceParts'
+import { useDraft, useStoredDraft } from './useDraft'
 import { serverTime, useRoom } from './useRoom'
 
 type Mode = 'yes-no' | 'own'
@@ -33,11 +36,13 @@ export function NewEvent({
   repeat,
   head,
   onUpdate,
+  onReset,
 }: {
   room: SavedRoom
   repeat?: string
   head: ReactNode
   onUpdate: (room: SavedRoom) => void
+  onReset: (delivered: string | null) => void // форма с нуля (Р-69)
 }) {
   const { sync, clock, pace, refresh } = useRoom(room, onUpdate)
   // «Повторить» (Р-58): условия прошедшего события, сроки сдвинуты; события на устройстве нет — пустая форма
@@ -45,20 +50,43 @@ export function NewEvent({
     const source = repeat ? savedEvents(room).find((e) => e.id === repeat) : undefined
     return source ? repeatEventForm(room, source, serverTime(clock)) : null
   })
-  const [condition, setCondition] = useState(again?.condition ?? '')
-  const [check, setCheck] = useState(again?.check ?? '')
-  const [mode, setMode] = useState<Mode>(again?.own ? 'own' : 'yes-no')
-  const [own, setOwn] = useState<string[]>(again?.own ?? ['', ''])
   const [times] = useState(() => defaultTimes(Date.now()))
-  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : times.closes)
-  const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : times.expected)
-  const [subject, setSubject] = useState(again?.subject ?? '') // пусто — никто
+  // Черновик (Р-69): набранное в прошлый раз; у «Повторить» — не читается и не пишется
+  const stored = useStoredDraft(room.id, 'event', !!again)
+  const [kept] = useState(() => stored && restoreEvent(stored.fields, room, times, serverTime(clock)))
+  const [notes, setNotes] = useState<string[]>(kept?.notes ?? [])
+  const from = again ?? kept
+  const [condition, setCondition] = useState(from?.condition ?? '')
+  const [check, setCheck] = useState(from?.check ?? '')
+  const [mode, setMode] = useState<Mode>(kept?.mode ?? (again?.own ? 'own' : 'yes-no'))
+  const [own, setOwn] = useState<string[]>(from?.own ?? ['', ''])
+  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : (kept?.closes ?? times.closes))
+  const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : (kept?.expected ?? times.expected))
+  const [subject, setSubject] = useState(from?.subject ?? '') // пусто — никто
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
   const sending = useRef(false)
-  const pending = useRef<PendingRequest | null>(null)
   const back = '#/room/' + room.id
+  const draft = useDraft({
+    room,
+    kind: 'event',
+    off: !!again,
+    stored,
+    fields: { condition, check, mode, own, closes, expected, subject },
+    busy,
+    onReset,
+  })
+
+  // Комната обновилась с сервера, а предмет из черновика вышел — снять и сказать
+  useEffect(() => {
+    if (!kept) return
+    const fit = draftSubject(subject, room)
+    if (!fit.notes.length) return
+    setSubject(fit.subject)
+    setNotes((list) => [...list, ...fit.notes])
+  }, [room.members])
+
   const farNote = farOutcomeNote(fromLocalInput(expected), serverTime(clock))
 
   useEscape(
@@ -83,8 +111,7 @@ export function NewEvent({
     const input = checked.value
     const titles = mode === 'own' ? own.map((t) => t.trim()) : []
     const form = formKey(room.id, input.condition, input.check, mode, ...titles, String(closesAt), String(expectedAt), subject)
-    const request = requestFor(pending.current, form, ulid)
-    pending.current = request
+    const request = draft.request(form)
 
     sending.current = true
     setBusy(true)
@@ -100,7 +127,7 @@ export function NewEvent({
         requestId: request.requestId,
       })
       if (!res.ok) return setError(res.error)
-      pending.current = null
+      draft.sent()
       await refresh() // событие — в комнату на устройстве; не вышло — экран события спросит сам
       location.hash = eventHref(room.id, res.value.event.id)
     } finally {
@@ -113,6 +140,7 @@ export function NewEvent({
     <div className="card event-form">
       {head}
       {again && <p className="hint">{REPEAT_NOTE}</p>}
+      {draft.restored && <DraftNote notes={notes} busy={busy} onClear={draft.clear} />}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Поля — в двух обёртках-колонках: до 1280 px одна под другой, шире — рядом (styles.css);
           порядок в разметке и переход по Tab — прежние, сверху вниз */}

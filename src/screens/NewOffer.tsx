@@ -18,8 +18,8 @@
 // Отказ проверки — «Ещё условия» раскрываются: причина может быть там; правка любого поля убирает ошибку. Сводка «Вы ставите… банк…» и
 // «Предложить пари» — снизу, видны всегда (на телефоне — прижаты к низу экрана); у торга прижата одна строка
 // (auctionLine) или ошибка вместо неё, правила торга целиком — под стартом и шагом (#234). Шапка — «Новый спор» с
-// переключателем видов (head, NewDispute)
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
+// переключателем видов (head, NewDispute). Набранное — черновиком на устройстве (Р-69, useDraft)
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createOffer } from '../api'
 import { currency as currencyOf, isCurrencyCode, parseAmount, type CurrencyCode } from '../rules/currency'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
@@ -39,11 +39,12 @@ import {
   offerStakes,
   type OfferInput,
 } from '../rules/offer'
-import { formKey, requestFor, type PendingRequest } from '../rules/request'
-import { ulid } from '../rules/ulid'
+import { formKey } from '../rules/request'
 import { savedOffers, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
 import { farOutcomeNote, REPEAT_NOTE } from './disputeParts'
+import { DraftNote } from './DraftNote'
+import { draftOfferPeople, restoreOffer } from './draftParts'
 import { money, nameOf, SMALL_ROOM, SMALL_ROOM_NOTE } from './eventParts'
 import {
   auctionLine,
@@ -67,6 +68,7 @@ import {
 import { inPlayMember } from './memberParts'
 import { roomTimesLine, spanText } from './paceParts'
 import { NORMAL_TIMES } from '../rules/pace'
+import { useDraft, useStoredDraft } from './useDraft'
 import { serverTime, useRoom } from './useRoom'
 
 const HOUR = 60 * 60 * 1000
@@ -88,11 +90,13 @@ export function NewOffer({
   repeat,
   head,
   onUpdate,
+  onReset,
 }: {
   room: SavedRoom
   repeat?: string
   head: ReactNode
   onUpdate: (room: SavedRoom) => void
+  onReset: (delivered: string | null) => void // форма с нуля (Р-69)
 }) {
   const { sync, clock, pace, refresh } = useRoom(room, onUpdate)
   const code = isCurrencyCode(room.currency) ? room.currency : null
@@ -102,27 +106,33 @@ export function NewOffer({
     return source ? repeatForm(room, source, serverTime(clock)) : null
   })
   const field = (n: number | null | undefined) => (typeof n === 'number' && code ? unitsText(n, code) : '')
-  const [condition, setCondition] = useState(again?.condition ?? '')
-  const [check, setCheck] = useState(again?.check ?? '')
-  const [side, setSide] = useState<'yes' | 'no'>(again?.side ?? 'yes')
-  const [mode, setMode] = useState<'first' | 'auction'>(again?.auction ? 'auction' : 'first') // «Принимает первый» / «Торг до …»
-  const [stake, setStake] = useState<'money' | 'promise'>(again?.promise ? 'promise' : 'money') // на кону — сумма / обещание (Р-44)
-  const [promise, setPromise] = useState(again?.promise?.mine ?? '') // «Если проиграю, я…»
-  const [theirs, setTheirs] = useState<string | null>(again?.promise?.theirs ?? null) // «Если проиграет он…»; null — то же, что своё
-  const [a, setA] = useState(String(again?.odds.a ?? 1))
-  const [b, setB] = useState(String(again?.odds.b ?? 1))
-  const [amount, setAmount] = useState(field(again?.amount))
-  const [start, setStart] = useState(field(again?.auction?.start)) // старт торга — наименьшая сумма соперника
-  const [step, setStep] = useState<string | null>(field(again?.auction?.step) || null) // null — подставлен 10 % старта
-  const [to, setTo] = useState(again?.to ?? '') // пусто — открытое
   const [times] = useState(() => defaultTimes(Date.now()))
-  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : times.closes)
-  const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : times.expected)
-  const [guarantor, setGuarantor] = useState(again?.guarantor ?? '') // пусто — ведущий
-  const [none, setNone] = useState(again?.none ?? false) // без гаранта (Р-36): разошлись — суд
-  const [subject, setSubject] = useState(again?.subject ?? '') // о ком спор (Р-26); пусто — ни о ком
-  // «Ещё условия» раскрыты; «Повторить» — сразу: сдвинутые сроки и гаранта надо видеть
-  const [more, setMore] = useState(!!again)
+  // Черновик (Р-69): набранное в прошлый раз; у «Повторить» — не читается и не пишется
+  const stored = useStoredDraft(room.id, 'offer', !!again)
+  const [kept] = useState(() => stored && restoreOffer(stored.fields, room, times, serverTime(clock)))
+  const [notes, setNotes] = useState<string[]>(kept?.notes ?? [])
+  const from = again ?? kept
+  const [condition, setCondition] = useState(from?.condition ?? '')
+  const [check, setCheck] = useState(from?.check ?? '')
+  const [side, setSide] = useState<'yes' | 'no'>(from?.side ?? 'yes')
+  const [mode, setMode] = useState<'first' | 'auction'>(kept?.mode ?? (again?.auction ? 'auction' : 'first')) // «Принимает первый» / «Торг до …»
+  const [stake, setStake] = useState<'money' | 'promise'>(kept?.stake ?? (again?.promise ? 'promise' : 'money')) // на кону — сумма / обещание (Р-44)
+  const [promise, setPromise] = useState(kept?.promise ?? again?.promise?.mine ?? '') // «Если проиграю, я…»
+  const [theirs, setTheirs] = useState<string | null>(kept?.theirs ?? again?.promise?.theirs ?? null) // «Если проиграет он…»; null — то же, что своё
+  const [a, setA] = useState(kept?.a ?? String(again?.odds.a ?? 1))
+  const [b, setB] = useState(kept?.b ?? String(again?.odds.b ?? 1))
+  const [amount, setAmount] = useState(kept?.amount ?? field(again?.amount))
+  const [start, setStart] = useState(kept?.start ?? field(again?.auction?.start)) // старт торга — наименьшая сумма соперника
+  const [step, setStep] = useState<string | null>(kept ? kept.step : field(again?.auction?.step) || null) // null — подставлен 10 % старта
+  const [to, setTo] = useState(from?.to ?? '') // пусто — открытое
+  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : (kept?.closes ?? times.closes))
+  const [expected, setExpected] = useState(again ? toLocalInput(again.expectedAt) : (kept?.expected ?? times.expected))
+  const [guarantor, setGuarantor] = useState(from?.guarantor ?? '') // пусто — ведущий
+  const [none, setNone] = useState(from?.none ?? false) // без гаранта (Р-36): разошлись — суд
+  const [subject, setSubject] = useState(from?.subject ?? '') // о ком спор (Р-26); пусто — ни о ком
+  // «Ещё условия» раскрыты; «Повторить» — сразу: сдвинутые сроки и гаранта надо видеть;
+  // черновик — если из него что-то пришлось заменить
+  const [more, setMore] = useState(!!again || notes.length > 0)
   const [error, setErrorText] = useState('')
   // Отказ проверки — раскрыть «Ещё условия»: причина (гарант, сроки, кэф) может быть там
   const setError = (text: string) => {
@@ -136,7 +146,6 @@ export function NewOffer({
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
   const sending = useRef(false)
-  const pending = useRef<PendingRequest | null>(null)
   const back = '#/room/' + room.id
 
   useEscape(
@@ -173,6 +182,32 @@ export function NewOffer({
   // адресат — ваша «не сбудется». Иначе сторону выбираете сами
   const fixedSide: 'yes' | 'no' | null = subject === '' ? null : subject === room.memberId ? 'yes' : subject === to ? 'no' : null
   const mySide = fixedSide ?? side
+  // В черновик — сторона, которая на экране: предмета спора снимут — она не перевернётся молча. Ведущий — чтобы
+  // сказать, если гарант по умолчанию сменился
+  const draft = useDraft({
+    room,
+    kind: 'offer',
+    off: !!again,
+    stored,
+    fields: { condition, check, side: mySide, mode, stake, promise, theirs, a, b, amount, start, step, to, closes, expected, guarantor, none, subject, currency: room.currency, host: room.hostId },
+    busy,
+    onReset,
+  })
+  // Комната обновилась с сервера, а выбранные в черновике вышли или сменился ведущий — снять и сказать
+  const host = useRef(room.hostId)
+  useEffect(() => {
+    if (!kept) return
+    const fit = draftOfferPeople({ to, guarantor, none, subject }, host.current, room)
+    host.current = room.hostId
+    if (!fit.notes.length) return
+    setSide(mySide)
+    setTo(fit.to)
+    setGuarantor(fit.guarantor)
+    setNone(fit.none)
+    setSubject(fit.subject)
+    setNotes((list) => [...list, ...fit.notes])
+    setMore(true)
+  }, [room.members, room.hostId])
   // «Без гаранта» — только если судить есть кому (правило offerGuarantor, как у сервера)
   const noneOk = (toId: string, subjectId: string) =>
     offerGuarantor({ to: toId || null, guarantor: null, noGuarantor: true, subject: subjectId || null }, room.memberId, playingRolesOf(room)).ok
@@ -284,8 +319,7 @@ export function NewOffer({
         ? ['promise', x.promise.author, x.promise.taker]
         : []
     const form = formKey(room.id, x.condition, x.check, x.side, String(x.odds.a), String(x.odds.b), String(x.amount), x.to ?? '', String(x.closesAt), String(x.expectedAt), x.noGuarantor ? 'none' : (x.guarantor ?? ''), x.subject ?? '', ...terms)
-    const request = requestFor(pending.current, form, ulid)
-    pending.current = request
+    const request = draft.request(form)
     sending.current = true
     setBusy(true)
     try {
@@ -312,7 +346,7 @@ export function NewOffer({
         setAsk(null)
         return setError(res.error)
       }
-      pending.current = null
+      draft.sent()
       await refresh() // пари — в комнату на устройстве; не вышло — экран пари спросит сам
       location.hash = offerHref(room.id, res.value.offer.id)
     } finally {
@@ -325,6 +359,7 @@ export function NewOffer({
     <div className="card event-form offer-form">
       {head}
       {again && <p className="hint">{REPEAT_NOTE}</p>}
+      {draft.restored && <DraftNote notes={notes} busy={busy} onClear={draft.clear} />}
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css): слева — короткая
           форма, справа — «Ещё условия» */}

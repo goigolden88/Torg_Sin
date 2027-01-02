@@ -5,7 +5,7 @@
 // текстом под формой, введённое остаётся. Проверка до отправки — правила (checkLotInput, checkLotTimes на
 // часах сервера). Enter отправляет, Esc — в комнату (из окна — закрывает окно). Шапка — «Новый спор» с
 // переключателем видов (head, NewDispute, #172). repeat — «Повторить» свой прошедший лот (Р-58): условия на
-// месте, торг той же длительности (repeatLotForm)
+// месте, торг той же длительности (repeatLotForm). Набранное — черновиком на устройстве (Р-69, useDraft)
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createLot } from '../api'
 import { auctionStep } from '../rules/auction'
@@ -13,13 +13,15 @@ import { currency as currencyOf, isCurrencyCode, parseAmount } from '../rules/cu
 import { formatDateTime, fromLocalInput, toLocalInput } from '../rules/date'
 import { MAX_EVENT_TEXT } from '../rules/event'
 import { BAD_LOT_START, BAD_LOT_STEP, checkLotInput, checkLotTimes, MAX_LOT_TITLE, NEED_LOT_END, type LotInput } from '../rules/lot'
-import { formKey, requestFor, type PendingRequest } from '../rules/request'
-import { ulid } from '../rules/ulid'
+import { formKey } from '../rules/request'
 import { savedLots, type SavedRoom } from '../store/db'
 import { useEscape } from './BackLink'
 import { REPEAT_NOTE, repeatLotForm } from './disputeParts'
+import { DraftNote } from './DraftNote'
+import { restoreLot } from './draftParts'
 import { lotHref, lotSummary } from './lotParts'
 import { latestEndLine, unitsText } from './offerParts'
+import { useDraft, useStoredDraft } from './useDraft'
 import { serverTime, useRoom } from './useRoom'
 
 const HOUR = 60 * 60 * 1000
@@ -31,11 +33,13 @@ export function NewLot({
   repeat,
   head,
   onUpdate,
+  onReset,
 }: {
   room: SavedRoom
   repeat?: string
   head: ReactNode
   onUpdate: (room: SavedRoom) => void
+  onReset: (delivered: string | null) => void // форма с нуля (Р-69)
 }) {
   const { sync, clock, refresh } = useRoom(room, onUpdate)
   const code = isCurrencyCode(room.currency) ? room.currency : null
@@ -44,19 +48,34 @@ export function NewLot({
     const source = repeat ? savedLots(room).find((l) => l.id === repeat && l.sellerId === room.memberId) : undefined
     return source ? repeatLotForm(source, serverTime(clock)) : null
   })
-  const [title, setTitle] = useState(again?.title ?? '')
-  const [description, setDescription] = useState(again?.description ?? '')
-  const [start, setStart] = useState(again && code ? unitsText(again.start, code) : '')
-  const [step, setStep] = useState<string | null>(again && code ? unitsText(again.step, code) : null) // null — подставлен 10 % старта
+  // Черновик (Р-69): набранное в прошлый раз; у «Повторить» — не читается и не пишется
+  const stored = useStoredDraft(room.id, 'lot', !!again)
+  const [fresh] = useState(() => toLocalInput(Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
+  const [kept] = useState(() => stored && restoreLot(stored.fields, room, fresh, serverTime(clock)))
+  const notes = kept?.notes ?? []
+  const from = again ?? kept
+  const [title, setTitle] = useState(from?.title ?? '')
+  const [description, setDescription] = useState(from?.description ?? '')
+  const [start, setStart] = useState(kept?.start ?? (again && code ? unitsText(again.start, code) : ''))
+  const [step, setStep] = useState<string | null>(kept?.step ?? (again && code ? unitsText(again.step, code) : null)) // null — подставлен 10 % старта
   // Подсказка конца торга — через сутки к ровному часу
-  const [closes, setCloses] = useState(() => toLocalInput(again?.closesAt ?? Math.ceil((Date.now() + DAY) / HOUR) * HOUR))
+  const [closes, setCloses] = useState(again ? toLocalInput(again.closesAt) : (kept?.closes ?? fresh))
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<LotInput | null>(null)
   const [busy, setBusy] = useState(false)
   // Синхронный замок: второе нажатие приходит раньше, чем React перерисует кнопку
   const sending = useRef(false)
-  const pending = useRef<PendingRequest | null>(null)
   const back = '#/room/' + room.id
+
+  const draft = useDraft({
+    room,
+    kind: 'lot',
+    off: !!again,
+    stored,
+    fields: { title, description, start, step, closes, currency: room.currency },
+    busy,
+    onReset,
+  })
 
   useEscape(
     useCallback(() => {
@@ -98,8 +117,7 @@ export function NewLot({
     if (!ask || sending.current) return
     const x = ask
     const form = formKey(room.id, 'lot', x.title, x.description, String(x.start), String(x.step), String(x.closesAt))
-    const request = requestFor(pending.current, form, ulid)
-    pending.current = request
+    const request = draft.request(form)
     sending.current = true
     setBusy(true)
     try {
@@ -115,7 +133,7 @@ export function NewLot({
         setAsk(null)
         return setError(res.error)
       }
-      pending.current = null
+      draft.sent()
       await refresh() // лот — в комнату на устройстве; не вышло — экран лота спросит сам
       location.hash = lotHref(room.id, res.value.lot.id)
     } finally {
@@ -128,6 +146,7 @@ export function NewLot({
     <div className="card event-form lot-form">
       {head}
       {again && <p className="hint">{REPEAT_NOTE}</p>}
+      {draft.restored && <DraftNote notes={notes} busy={busy} onClear={draft.clear} />}
       <p className="hint">Вещь, цифровой товар или услуга: участники перебивают друг друга, лучшая ставка к концу торга покупает. Передача — вне приложения.</p>
       {sync.state === 'fail' && <p className="error">{sync.text}</p>}
       {/* Как «Новое событие»: две обёртки-колонки, до 1280 px одна под другой (styles.css) */}

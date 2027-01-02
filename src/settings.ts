@@ -1,5 +1,5 @@
 // Настройки устройства (не данные комнат): адрес сервера, пароль компании, свёрнутое меню,
-// закрытая заметка «экран „Домой“», прочитанное в «Что нового», черновик отзыва — в localStorage, не в IndexedDB
+// закрытая заметка «экран „Домой“», прочитанное в «Что нового», черновики отзыва и «Нового спора» — в localStorage, не в IndexedDB
 import { DEFAULT_SERVER, normalizeServer } from './rules/address'
 
 const SERVER_KEY = 'torgsin.server'
@@ -9,6 +9,7 @@ const HOME_NOTE_KEY = 'torgsin.homeNoteClosed'
 const NEWS_KEY = 'torgsin.newsSeen'
 const FEEDBACK_DRAFT_KEY = 'torgsin.feedbackDraft'
 const CRASH_DRAFT_KEY = 'torgsin.feedbackDraftCrash'
+const DISPUTE_DRAFT_KEY = 'torgsin.disputeDraft' // .<комната>.<вид>
 
 // Черновик отзыва (#219, Р-61) — строкой, разбор — screens/feedbackParts.ts (parseDraft). Один на форму из
 // «Настроек» и «Справки», у формы на экране сбоя (crash) — свой. Нет или не читается — null
@@ -23,6 +24,27 @@ export function getFeedbackDraft(crash: boolean): string | null {
 // null — стереть
 export function setFeedbackDraft(crash: boolean, raw: string | null): void {
   const key = crash ? CRASH_DRAFT_KEY : FEEDBACK_DRAFT_KEY
+  try {
+    if (raw === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, raw)
+  } catch {
+    // localStorage недоступен (частный режим) — набранное живёт, пока открыта форма
+  }
+}
+
+// Черновик «Нового спора» (Р-69) — строкой, разбор — screens/draftParts.ts (parseDispute). У каждой комнаты и
+// каждого вида спора — свой. Нет или не читается — null
+export function getDisputeDraft(roomId: string, kind: string): string | null {
+  try {
+    return localStorage.getItem(`${DISPUTE_DRAFT_KEY}.${roomId}.${kind}`)
+  } catch {
+    return null
+  }
+}
+
+// null — стереть
+export function setDisputeDraft(roomId: string, kind: string, raw: string | null): void {
+  const key = `${DISPUTE_DRAFT_KEY}.${roomId}.${kind}`
   try {
     if (raw === null) localStorage.removeItem(key)
     else localStorage.setItem(key, raw)

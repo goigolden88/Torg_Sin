@@ -51,6 +51,7 @@ import { choices } from './shots/choices.ts'
 import { close } from './shots/close.ts'
 import { courts } from './shots/courts.ts'
 import { crash } from './shots/crash.ts'
+import { drafts } from './shots/drafts.ts'
 import { eventWidth } from './shots/event-width.ts'
 import { feed } from './shots/feed.ts'
 import { feedback } from './shots/feedback.ts'
@@ -250,6 +251,11 @@ const SCENARIOS: Scenario[] = [
   },
   { name: 'outcomes', about: 'исход события: предложение, возражение, решение, голосование, согласие, окончательно, «Повторить» (24–32b, 38–41)', perSize: (c, size) => outcomes(c.cdp, size, c.startServer) },
   { name: 'offers', about: 'пари: новое, принять, встречное, отозвать, список (43–54)', perSize: (c, size) => offers(c.cdp, size, c.startServer) },
+  {
+    name: 'drafts',
+    about: 'черновик «Нового спора»: после перезагрузки и ухода, у каждой комнаты и вида свой, негодное названо, «Очистить», ответ потерялся — спор один (D1–D3)',
+    perSize: (c, size) => drafts(c.cdp, size, c.startServer),
+  },
   { name: 'offer-outcomes', about: 'исход пари: отметки сторон, гарант, новый гарант, окончательно (55–63)', perSize: (c, size) => offerOutcomes(c.cdp, size, c.startServer) },
   { name: 'courts', about: 'апелляция и суд по событию и по пари, одна «Позвать в чат»; истёкшее пари (80–93)', perSize: (c, size) => courts(c.cdp, size, c.startServer) },
   { name: 'paste-link', about: '«Вставить ссылку» и заметка про экран «Домой» на iPhone (64–68)', perSize: (c, size) => pasteLink(c.cdp, size, c.startServer) },

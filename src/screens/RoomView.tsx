@@ -30,10 +30,11 @@ import type { JoinRequestsResponse } from '../rules/protocol'
 import { formKey, requestFor, type PendingRequest } from '../rules/request'
 import type { LogEntry } from '../rules/room'
 import { ulid } from '../rules/ulid'
+import { setDisputeDraft } from '../settings'
 import { savedChoices, savedEvents, savedLots, savedOffers, savedSettlement, store, type SavedRoom } from '../store/db'
 import { BackLink, useEscape } from './BackLink'
 import { BACKUP_FAILED, BACKUP_NOTE, backupFileName, backupText, deliveryWay } from './backupParts'
-import { newDisputeHref } from './disputeParts'
+import { DISPUTE_KINDS, newDisputeHref } from './disputeParts'
 import { historyHref, historyItems } from './historyParts'
 import { HomeScreenNote } from './HomeScreenNote'
 import { LinkBox, siteUrl } from './LinkBox'
@@ -441,6 +442,7 @@ function LeaveBlock({ room, isHost, onLeft }: { room: SavedRoom; isHost: boolean
       const res = await leaveRoom(room.server, room.id, room.key, { requestId: request.requestId })
       if (!res.ok) return setError(res.error)
       leavePending.delete(room.id)
+      for (const { kind } of DISPUTE_KINDS) setDisputeDraft(room.id, kind, null) // черновики споров (Р-69) уходят с комнатой
       await store()
         .removeRoom(room.id)
         .catch(() => undefined)
